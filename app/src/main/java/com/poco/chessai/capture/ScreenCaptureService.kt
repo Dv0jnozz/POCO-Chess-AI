@@ -72,6 +72,12 @@ class ScreenCaptureService : Service() {
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
         imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 2)
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopCapture()
+                stopSelf()
+            }
+        }, null)
         virtualDisplay = projection?.createVirtualDisplay(
             "POCOChessAIScreen",
             metrics.widthPixels,
@@ -82,12 +88,6 @@ class ScreenCaptureService : Service() {
             null,
             null
         )
-        projection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                stopCapture()
-                stopSelf()
-            }
-        }, null)
     }
 
     private fun stopCapture() {
