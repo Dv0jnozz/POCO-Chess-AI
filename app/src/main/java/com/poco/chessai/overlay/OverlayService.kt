@@ -55,10 +55,10 @@ class OverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val white = Color.rgb(238, 243, 250)
         val muted = Color.rgb(155, 172, 194)
-        val cyan = Color.rgb(52, 205, 255)
+        val cyan = Color.rgb(126, 194, 210)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.rgb(13, 22, 38), 16)
+            background = rounded(Color.rgb(22, 31, 47), 18)
             setPadding(dp(12), dp(9), dp(12), dp(10)); elevation = dp(12).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -73,11 +73,11 @@ class OverlayService : Service() {
         header.addView(close)
         root.addView(header)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(7), 0, 0) }
-        statusView = label("ДВИЖОК • ОЖИДАНИЕ FEN", 10f, cyan, true)
+        statusView = label("РУЧНОЙ АНАЛИЗ • ОЖИДАНИЕ FEN", 10f, cyan, true)
         moveView = label("—  →  —", 22f, white, true)
         evalView = label("Оценка: —", 12f, white)
         depthView = label("Глубина: —", 12f, white)
-        detailView = label("Для анализа передай позицию FEN из главного окна.", 10f, muted)
+        detailView = label("Вставь FEN текущей позиции. Захват экрана пока не распознаёт фигуры.", 10f, muted)
         body?.apply {
             addView(statusView); addView(label("ЛУЧШИЙ ХОД", 10f, muted)); addView(moveView)
             addView(evalView); addView(depthView); addView(detailView)
@@ -100,7 +100,7 @@ class OverlayService : Service() {
     }
 
     private fun analyze(fen: String) {
-        statusView?.text = "STOCKFISH • АНАЛИЗИРУЮ"
+        statusView?.text = "STOCKFISH • РУЧНОЙ FEN"
         moveView?.text = "…"
         detailView?.text = "Вычисление позиции"
         Thread {
