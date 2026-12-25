@@ -12,21 +12,6 @@ import com.poco.chessai.capture.ScreenCaptureService
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
-    private val captureRequest = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
-                action = ScreenCaptureService.ACTION_START
-                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
-            }
-            androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
-            status.text = "Screen capture service started. No chess recognition is active yet."
-        } else {
-            status.text = "Screen capture permission was not granted."
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +25,8 @@ class MainActivity : Activity() {
             text = "Start screen capture"
             setOnClickListener {
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                captureRequest.launch(manager.createScreenCaptureIntent())
+                @Suppress("DEPRECATION")
+                startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
             }
         }
         val stopButton = Button(this).apply {
@@ -64,5 +50,26 @@ class MainActivity : Activity() {
             addView(startButton)
             addView(stopButton)
         })
+    }
+
+    @Deprecated("Uses the platform activity result callback for broad Android compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CAPTURE) return
+        if (resultCode == RESULT_OK && data != null) {
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_START
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            }
+            startForegroundService(serviceIntent)
+            status.text = "Screen capture service started. Chess recognition is not active yet."
+        } else {
+            status.text = "Screen capture permission was not granted."
+        }
+    }
+
+    companion object {
+        private const val REQUEST_CAPTURE = 1001
     }
 }
