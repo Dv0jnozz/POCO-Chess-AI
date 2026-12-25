@@ -9,12 +9,19 @@ Capture a chessboard from another app with explicit Android screen-capture conse
 ## Architecture
 
 - **app** — Android UI, permissions, foreground capture service, overlay.
+- **chess** — move, square, and suggestion domain models.
 - **vision** — board detection, perspective correction, square and piece classification, FEN generation.
 - **engine** — Stockfish UCI process and analysis models.
 
 ## Development status
 
-Initial project setup. Screen capture, board recognition, Stockfish integration, and move-arrow overlay are planned; they are not yet implemented.
+Early scaffold only. The repository currently contains:
+- a minimal launcher activity;
+- chess move and square models with UCI coordinate parsing;
+- a chess-engine interface and a parser for UCI `bestmove` responses;
+- a placeholder model for recognized board positions.
+
+Not implemented yet: screen capture, board/piece recognition, FEN generation, the Stockfish binary/process, and the floating move-arrow overlay. The app does not currently analyze a live chessboard.
 
 ## Build requirements
 
