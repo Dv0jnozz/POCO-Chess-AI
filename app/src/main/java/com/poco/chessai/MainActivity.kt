@@ -2,14 +2,19 @@ package com.poco.chessai
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.poco.chessai.capture.ScreenCaptureService
 import com.poco.chessai.overlay.OverlayService
@@ -19,90 +24,114 @@ class MainActivity : Activity() {
     private lateinit var fenInput: EditText
     private var showOverlayAfterPermission = false
 
+    private val bg = Color.rgb(12, 18, 30)
+    private val card = Color.rgb(24, 34, 51)
+    private val accent = Color.rgb(111, 190, 210)
+    private val textMain = Color.rgb(239, 244, 250)
+    private val textMuted = Color.rgb(165, 180, 198)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
+
         status = TextView(this).apply {
-            text = "Включи панель поверх приложений. Для проверки движка можно передать позицию в формате FEN."
+            text = "Готово к работе. Включи плавающую панель или запусти захват экрана."
             textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(16, 20, 16, 20)
+            setTextColor(textMain)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(card, 16)
         }
         fenInput = EditText(this).apply {
             setSingleLine(false)
             minLines = 2
-            textSize = 12f
-            setText("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
-            hint = "FEN позиции"
+            textSize = 13f
+            setTextColor(textMain)
+            setHintTextColor(textMuted)
+            hint = "Вставь FEN вручную"
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(Color.rgb(17, 26, 41), 12)
         }
-        val overlayButton = Button(this).apply {
-            text = "Показать плавающую панель"
-            setOnClickListener { enableOverlay() }
-        }
-        val analyzeButton = Button(this).apply {
-            text = "Анализировать FEN"
-            setOnClickListener {
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    enableOverlay()
-                    status.text = "Сначала разреши отображение поверх других приложений."
-                } else {
-                    startService(Intent(this@MainActivity, OverlayService::class.java).apply {
-                        action = OverlayService.ACTION_ANALYZE
-                        putExtra(OverlayService.EXTRA_FEN, fenInput.text.toString().trim())
-                    })
-                    status.text = "Позиция отправлена Stockfish."
-                }
-            }
-        }
-        val hideOverlayButton = Button(this).apply {
-            text = "Скрыть панель"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, OverlayService::class.java).apply { action = OverlayService.ACTION_STOP })
-                status.text = "Панель скрыта."
-            }
-        }
-        val startCaptureButton = Button(this).apply {
-            text = "Запустить трансляцию экрана"
-            setOnClickListener {
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                @Suppress("DEPRECATION")
-                startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
-            }
-        }
-        val stopCaptureButton = Button(this).apply {
-            text = "Остановить трансляцию"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, ScreenCaptureService::class.java))
-                status.text = "Трансляция остановлена."
-            }
-        }
-        val title = TextView(this).apply {
-            text = "♞  POCO CHESS AI"
-            textSize = 25f
-            gravity = Gravity.CENTER
-        }
-        setContentView(LinearLayout(this).apply {
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(20, 20, 20, 20)
-            addView(title)
-            addView(status)
-            addView(overlayButton)
-            addView(TextView(this@MainActivity).apply { text = "Тест движка: вставь FEN позиции" })
-            addView(fenInput)
-            addView(analyzeButton)
-            addView(hideOverlayButton)
-            addView(startCaptureButton)
-            addView(stopCaptureButton)
+            setPadding(dp(20), dp(18), dp(20), dp(28))
+        }
+        content.addView(TextView(this).apply {
+            text = "♞  POCO CHESS AI"
+            textSize = 27f
+            setTextColor(textMain)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }, params(bottom = 4))
+        content.addView(TextView(this).apply {
+            text = "Шахматный помощник"
+            textSize = 14f
+            setTextColor(accent)
+        }, params(bottom = 18))
+        content.addView(sectionTitle("СОСТОЯНИЕ"), params(bottom = 8))
+        content.addView(status, params(bottom = 18))
+
+        val captureCard = cardLayout()
+        captureCard.addView(sectionTitle("ТРАНСЛЯЦИЯ ЭКРАНА"), params(bottom = 5))
+        captureCard.addView(bodyText("Захват изображения работает, но автоматическое распознавание доски и фигур пока не подключено."), params(bottom = 12))
+        captureCard.addView(actionButton("Начать захват экрана") {
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            @Suppress("DEPRECATION")
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+        }, params(bottom = 8))
+        captureCard.addView(secondaryButton("Остановить захват") {
+            stopService(Intent(this, ScreenCaptureService::class.java))
+            status.text = "Захват экрана остановлен."
         })
+        content.addView(captureCard, params(bottom = 14))
+
+        val overlayCard = cardLayout()
+        overlayCard.addView(sectionTitle("ПЛАВАЮЩАЯ ПАНЕЛЬ"), params(bottom = 12))
+        overlayCard.addView(actionButton("Показать панель") { enableOverlay() }, params(bottom = 8))
+        overlayCard.addView(secondaryButton("Скрыть панель") {
+            stopService(Intent(this, OverlayService::class.java).apply { action = OverlayService.ACTION_STOP })
+            status.text = "Плавающая панель скрыта."
+        })
+        content.addView(overlayCard, params(bottom = 14))
+
+        val fenCard = cardLayout()
+        fenCard.addView(sectionTitle("РУЧНОЙ АНАЛИЗ FEN"), params(bottom = 5))
+        fenCard.addView(bodyText("Это отдельный тест движка. Вставь FEN текущей позиции из шахматного приложения. Здесь больше нет подстановки начальной позиции автоматически."), params(bottom = 10))
+        fenCard.addView(fenInput, params(bottom = 10))
+        fenCard.addView(actionButton("Анализировать эту позицию") {
+            val fen = fenInput.text.toString().trim()
+            if (fen.isBlank()) {
+                status.text = "Вставь FEN. Анализ пустой или нераспознанной позиции не запускается."
+            } else if (!Settings.canDrawOverlays(this)) {
+                enableOverlay()
+                status.text = "Сначала разреши отображение поверх других приложений."
+            } else {
+                startService(Intent(this, OverlayService::class.java).apply {
+                    action = OverlayService.ACTION_ANALYZE
+                    putExtra(OverlayService.EXTRA_FEN, fen)
+                })
+                status.text = "Ручной FEN отправлен на проверку и анализ."
+            }
+        })
+        content.addView(fenCard)
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg)
+            isFillViewport = true
+            addView(content)
+        }
+        setContentView(scroll)
     }
 
     private fun enableOverlay() {
         if (Settings.canDrawOverlays(this)) {
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Панель включена. Её можно перетаскивать за заголовок."
+            status.text = "Панель включена. Перетаскивай её за заголовок."
         } else {
             showOverlayAfterPermission = true
-            status.text = "Разреши «Отображение поверх других приложений», затем вернись сюда."
+            status.text = "Разреши отображение поверх других приложений и вернись сюда."
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
     }
@@ -126,8 +155,34 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             })
-            status.text = "Трансляция активна. Автоматическое распознавание позиции пока в разработке."
-        } else status.text = "Разрешение на трансляцию не выдано."
+            status.text = "Захват запущен. Анализ позиции пока недоступен без распознавания доски."
+        } else status.text = "Разрешение на захват экрана не выдано."
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun params(bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) }
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+    }
+    private fun cardLayout() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        background = rounded(card, 18)
+    }
+    private fun sectionTitle(value: String) = TextView(this).apply {
+        text = value; textSize = 11f; letterSpacing = 0.08f
+        setTextColor(accent); typeface = Typeface.DEFAULT_BOLD
+    }
+    private fun bodyText(value: String) = TextView(this).apply {
+        text = value; textSize = 13f; setTextColor(textMuted); setLineSpacing(dp(2).toFloat(), 1f)
+    }
+    private fun actionButton(value: String, action: () -> Unit) = Button(this).apply {
+        text = value; textSize = 14f; isAllCaps = false; setTextColor(Color.rgb(8, 24, 35))
+        background = rounded(accent, 13); setOnClickListener { action() }
+    }
+    private fun secondaryButton(value: String, action: () -> Unit) = Button(this).apply {
+        text = value; textSize = 14f; isAllCaps = false; setTextColor(textMain)
+        background = rounded(Color.rgb(43, 57, 77), 13); setOnClickListener { action() }
     }
 
     companion object { private const val REQUEST_CAPTURE = 1001 }
