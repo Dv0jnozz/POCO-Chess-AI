@@ -54,6 +54,8 @@ class StockfishEngine(private val binary: File) {
                 }
             }
             EngineResult(bestMove ?: error("Stockfish не вернул лучший ход"), evaluation, depth)
+        } catch (error: Exception) {
+            throw error
         } finally {
             runCatching { send("quit") }
             process.destroy()
