@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.poco.chessai.capture.ScreenCaptureService
@@ -15,27 +16,48 @@ import com.poco.chessai.overlay.OverlayService
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var fenInput: EditText
     private var showOverlayAfterPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply {
-            text = "Сначала включи плавающую панель. Затем можно отдельно запустить трансляцию экрана."
-            textSize = 15f
+            text = "Включи панель поверх приложений. Для проверки движка можно передать позицию в формате FEN."
+            textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            setPadding(16, 20, 16, 20)
+        }
+        fenInput = EditText(this).apply {
+            setSingleLine(false)
+            minLines = 2
+            textSize = 12f
+            setText("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            hint = "FEN позиции"
         }
         val overlayButton = Button(this).apply {
-            text = "Показать панель поверх экрана"
+            text = "Показать плавающую панель"
             setOnClickListener { enableOverlay() }
+        }
+        val analyzeButton = Button(this).apply {
+            text = "Анализировать FEN"
+            setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    enableOverlay()
+                    status.text = "Сначала разреши отображение поверх других приложений."
+                } else {
+                    startService(Intent(this@MainActivity, OverlayService::class.java).apply {
+                        action = OverlayService.ACTION_ANALYZE
+                        putExtra(OverlayService.EXTRA_FEN, fenInput.text.toString().trim())
+                    })
+                    status.text = "Позиция отправлена Stockfish."
+                }
+            }
         }
         val hideOverlayButton = Button(this).apply {
             text = "Скрыть панель"
             setOnClickListener {
-                stopService(Intent(this@MainActivity, OverlayService::class.java).apply {
-                    action = OverlayService.ACTION_STOP
-                })
-                status.text = "Плавающая панель скрыта."
+                stopService(Intent(this@MainActivity, OverlayService::class.java).apply { action = OverlayService.ACTION_STOP })
+                status.text = "Панель скрыта."
             }
         }
         val startCaptureButton = Button(this).apply {
@@ -50,7 +72,7 @@ class MainActivity : Activity() {
             text = "Остановить трансляцию"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, ScreenCaptureService::class.java))
-                status.text = "Трансляция экрана остановлена."
+                status.text = "Трансляция остановлена."
             }
         }
         val title = TextView(this).apply {
@@ -61,10 +83,13 @@ class MainActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            setPadding(20, 20, 20, 20)
             addView(title)
             addView(status)
             addView(overlayButton)
+            addView(TextView(this@MainActivity).apply { text = "Тест движка: вставь FEN позиции" })
+            addView(fenInput)
+            addView(analyzeButton)
             addView(hideOverlayButton)
             addView(startCaptureButton)
             addView(stopCaptureButton)
@@ -74,7 +99,7 @@ class MainActivity : Activity() {
     private fun enableOverlay() {
         if (Settings.canDrawOverlays(this)) {
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Панель включена. Перетащи её за верхнюю строку; сверни кнопкой —."
+            status.text = "Панель включена. Её можно перетаскивать за заголовок."
         } else {
             showOverlayAfterPermission = true
             status.text = "Разреши «Отображение поверх других приложений», затем вернись сюда."
@@ -87,7 +112,7 @@ class MainActivity : Activity() {
         if (showOverlayAfterPermission && Settings.canDrawOverlays(this)) {
             showOverlayAfterPermission = false
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Панель включена. Она появится поверх других приложений."
+            status.text = "Панель включена."
         }
     }
 
@@ -96,19 +121,14 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_CAPTURE) return
         if (resultCode == RESULT_OK && data != null) {
-            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+            startForegroundService(Intent(this, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_START
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-            }
-            startForegroundService(serviceIntent)
-            status.text = "Трансляция активна. Анализ доски пока не подключён."
-        } else {
-            status.text = "Разрешение на трансляцию не выдано."
-        }
+            })
+            status.text = "Трансляция активна. Автоматическое распознавание позиции пока в разработке."
+        } else status.text = "Разрешение на трансляцию не выдано."
     }
 
-    companion object {
-        private const val REQUEST_CAPTURE = 1001
-    }
+    companion object { private const val REQUEST_CAPTURE = 1001 }
 }
