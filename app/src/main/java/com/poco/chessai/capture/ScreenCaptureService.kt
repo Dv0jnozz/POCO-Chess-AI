@@ -37,7 +37,7 @@ class ScreenCaptureService : Service() {
         if (intent?.action != ACTION_START) return START_NOT_STICKY
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, ActivityResultCode.RESULT_CANCELED)
-        val resultData = if (Build.VERSION.SDK_INT >= 33) {
+        val resultData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
         } else {
             @Suppress("DEPRECATION")
@@ -72,6 +72,10 @@ class ScreenCaptureService : Service() {
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
         imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 2)
+        imageReader?.setOnImageAvailableListener({ reader ->
+            // Drain frames so the virtual display does not block. Vision processing will be added next.
+            reader.acquireLatestImage()?.close()
+        }, null)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 stopCapture()
@@ -91,12 +95,13 @@ class ScreenCaptureService : Service() {
     }
 
     private fun stopCapture() {
+        val activeProjection = projection
+        projection = null
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.close()
         imageReader = null
-        projection?.stop()
-        projection = null
+        activeProjection?.stop()
         if (Build.VERSION.SDK_INT >= 24) {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
         }
