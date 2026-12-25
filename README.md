@@ -15,13 +15,15 @@ Capture a chessboard from another app with explicit Android screen-capture conse
 
 ## Development status
 
-Early scaffold only. The repository currently contains:
-- a minimal launcher activity;
+Early scaffold. The repository currently contains:
+- a launcher activity with explicit Android screen-capture consent;
+- a foreground `MediaProjection` service and virtual display;
+- frame draining through `ImageReader` (frames are not stored or analyzed yet);
 - chess move and square models with UCI coordinate parsing;
 - a chess-engine interface and a parser for UCI `bestmove` responses;
 - a placeholder model for recognized board positions.
 
-Not implemented yet: screen capture, board/piece recognition, FEN generation, the Stockfish binary/process, and the floating move-arrow overlay. The app does not currently analyze a live chessboard.
+Not implemented yet: board/piece recognition, FEN generation from pixels, the Stockfish binary/process, and the floating move-arrow overlay. The app does not currently analyze a live chessboard. The Android build has not yet been run or verified.
 
 ## Build requirements
 
