@@ -4,26 +4,29 @@ Android chess-position assistant for POCO X6 Pro (Android 16).
 
 ## Goal
 
-Capture a chessboard from another app with explicit Android screen-capture consent, recognize the board and pieces, build a FEN position, analyze it locally with Stockfish, and show the best move in a floating overlay with a from-to arrow.
+Capture a chessboard from a supported chess app with explicit Android screen-capture consent, recognize the board and pieces, build a FEN position, analyze it locally with Stockfish, and show the best move in a floating overlay with a from-to arrow.
+
+The recognition pipeline is designed around the visible board, not the game mode: human-vs-human and human-vs-bot games should follow the same path. Chess.com is the first visual calibration target; support for other apps, board themes, piece sets, and board orientations will be expanded and tested separately.
 
 ## Architecture
 
 - **app** — Android UI, permissions, foreground capture service, overlay.
 - **chess** — move, square, and suggestion domain models.
-- **vision** — board detection, perspective correction, square and piece classification, FEN generation.
+- **vision** — board geometry detection, square sampling, piece classification, position tracking, and FEN generation.
 - **engine** — Stockfish UCI process and analysis models.
 
 ## Development status
 
-Early scaffold. The repository currently contains:
+The repository currently contains:
 - a launcher activity with explicit Android screen-capture consent;
 - a foreground `MediaProjection` service and virtual display;
-- frame draining through `ImageReader` (frames are not stored or analyzed yet);
+- a first app-independent, axis-aligned 8x8 board geometry detector based on alternating square colors;
 - chess move and square models with UCI coordinate parsing;
-- a chess-engine interface and a parser for UCI `bestmove` responses;
-- a placeholder model for recognized board positions.
+- a local Stockfish UCI integration and floating analysis panel.
 
-Not implemented yet: board/piece recognition, FEN generation from pixels, the Stockfish binary/process, and the floating move-arrow overlay. The app does not currently analyze a live chessboard. The Android build has not yet been run or verified.
+Still to implement and integrate: live frame-to-bitmap processing, robust board localization across layouts and themes, piece classification, legal position reconstruction/FEN state tracking, automatic analysis after stable board changes, and the from-to arrow overlay. The geometry detector is an initial stage, not a complete recognizer. The app does not yet automatically recognize a live chessboard.
+
+A single screenshot cannot reveal all FEN state (for example castling rights and en-passant history). The app will need to track the game from a known starting position or recover move history where possible, and reject uncertain detections rather than silently analyzing a guessed position.
 
 ## Build requirements
 
