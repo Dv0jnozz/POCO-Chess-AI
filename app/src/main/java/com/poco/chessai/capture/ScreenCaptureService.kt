@@ -6,25 +6,35 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.WindowManager
-import com.poco.chessai.R
+import com.poco.chessai.vision.BoardGeometryDetector
 
 /**
  * Owns the user-approved screen capture session.
- * Frames are intentionally not persisted or analyzed yet.
+ * Frames are sampled on a worker thread for an initial board-geometry pass.
  */
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var visionThread: HandlerThread? = null
+    private var visionHandler: Handler? = null
+    private val boardDetector = BoardGeometryDetector()
+    @Volatile private var lastAnalysisAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -71,17 +81,33 @@ class ScreenCaptureService : Service() {
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
+        visionThread = HandlerThread("ChessBoardVision").also { it.start() }
+        visionHandler = Handler(visionThread!!.looper)
         imageReader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 2)
         imageReader?.setOnImageAvailableListener({ reader ->
-            // Drain frames so the virtual display does not block. Vision processing will be added next.
-            reader.acquireLatestImage()?.close()
-        }, null)
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastAnalysisAt < ANALYSIS_INTERVAL_MS) {
+                image.close()
+            } else {
+                lastAnalysisAt = now
+                visionHandler?.post {
+                    try {
+                        analyzeFrame(image)
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Frame analysis failed", error)
+                    } finally {
+                        image.close()
+                    }
+                } ?: image.close()
+            }
+        }, visionHandler)
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 stopCapture()
                 stopSelf()
             }
-        }, null)
+        }, visionHandler)
         virtualDisplay = projection?.createVirtualDisplay(
             "POCOChessAIScreen",
             metrics.widthPixels,
@@ -90,8 +116,54 @@ class ScreenCaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface,
             null,
-            null
+            visionHandler
         )
+    }
+
+    private fun analyzeFrame(image: Image) {
+        val plane = image.planes.firstOrNull() ?: return
+        val width = image.width
+        val height = image.height
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val buffer = plane.buffer
+        val rowPadding = rowStride - pixelStride * width
+        val paddedWidth = width + rowPadding / pixelStride
+        val pixels = IntArray(paddedWidth * height)
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        for (y in 0 until height) {
+            val rowStart = y * rowStride
+            for (x in 0 until width) {
+                val offset = rowStart + x * pixelStride
+                val red = bytes[offset].toInt() and 0xff
+                val green = bytes[offset + 1].toInt() and 0xff
+                val blue = bytes[offset + 2].toInt() and 0xff
+                val alpha = bytes[offset + 3].toInt() and 0xff
+                pixels[y * paddedWidth + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        val fullBitmap = Bitmap.createBitmap(pixels, paddedWidth, height, Bitmap.Config.ARGB_8888)
+        val scale = minOf(1f, MAX_ANALYSIS_WIDTH.toFloat() / fullBitmap.width)
+        val analysisBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                fullBitmap,
+                (fullBitmap.width * scale).toInt().coerceAtLeast(1),
+                (fullBitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else fullBitmap
+        try {
+            val bounds = boardDetector.detect(analysisBitmap)
+            if (bounds != null) {
+                Log.i(TAG, "Board geometry candidate: left=${bounds.left}, top=${bounds.top}, square=${bounds.squareSize}, confidence=${bounds.confidence}")
+            } else {
+                Log.d(TAG, "No confident 8x8 board geometry candidate in sampled frame")
+            }
+        } finally {
+            if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
+            fullBitmap.recycle()
+        }
     }
 
     private fun stopCapture() {
@@ -99,8 +171,12 @@ class ScreenCaptureService : Service() {
         projection = null
         virtualDisplay?.release()
         virtualDisplay = null
+        imageReader?.setOnImageAvailableListener(null, null)
         imageReader?.close()
         imageReader = null
+        visionThread?.quitSafely()
+        visionThread = null
+        visionHandler = null
         activeProjection?.stop()
         if (Build.VERSION.SDK_INT >= 24) {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
@@ -126,6 +202,9 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 41
+        private const val TAG = "POCOChessVision"
+        private const val ANALYSIS_INTERVAL_MS = 900L
+        private const val MAX_ANALYSIS_WIDTH = 420
     }
 
     private object ActivityResultCode {
