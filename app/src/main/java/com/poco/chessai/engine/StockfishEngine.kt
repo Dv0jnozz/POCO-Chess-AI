@@ -16,17 +16,24 @@ class StockfishEngine(private val binary: File) {
         val process = ProcessBuilder(binary.absolutePath).redirectErrorStream(true).start()
         val input = BufferedWriter(OutputStreamWriter(process.outputStream))
         val output = BufferedReader(InputStreamReader(process.inputStream))
-        fun send(command: String) { input.write(command); input.newLine(); input.flush() }
+        fun send(command: String) {
+            input.write(command)
+            input.newLine()
+            input.flush()
+        }
         fun waitFor(token: String, timeoutMs: Long = 10000): String {
             val end = System.currentTimeMillis() + timeoutMs
             while (System.currentTimeMillis() < end) {
-                if (!output.ready()) { Thread.sleep(15); continue }
+                if (!output.ready()) {
+                    Thread.sleep(15)
+                    continue
+                }
                 val line = output.readLine() ?: break
                 if (line.contains(token)) return line
             }
             error("Stockfish не ответил: $token")
         }
-        try {
+        return try {
             send("uci")
             waitFor("uciok")
             send("isready")
@@ -54,8 +61,6 @@ class StockfishEngine(private val binary: File) {
                 }
             }
             EngineResult(bestMove ?: error("Stockfish не вернул лучший ход"), evaluation, depth)
-        } catch (error: Exception) {
-            throw error
         } finally {
             runCatching { send("quit") }
             process.destroy()
