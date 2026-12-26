@@ -12,7 +12,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -21,7 +20,6 @@ import com.poco.chessai.overlay.OverlayService
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
-    private lateinit var fenInput: EditText
     private var showOverlayAfterPermission = false
 
     private val bg = Color.rgb(12, 18, 30)
@@ -43,17 +41,6 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = rounded(card, 16)
         }
-        fenInput = EditText(this).apply {
-            setSingleLine(false)
-            minLines = 2
-            textSize = 13f
-            setTextColor(textMain)
-            setHintTextColor(textMuted)
-            hint = "Вставь FEN вручную"
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(Color.rgb(17, 26, 41), 12)
-        }
-
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(28))
@@ -96,26 +83,10 @@ class MainActivity : Activity() {
         })
         content.addView(overlayCard, params(bottom = 14))
 
-        val fenCard = cardLayout()
-        fenCard.addView(sectionTitle("РУЧНОЙ АНАЛИЗ FEN"), params(bottom = 5))
-        fenCard.addView(bodyText("Это отдельный тест движка. Вставь FEN текущей позиции из шахматного приложения. Здесь больше нет подстановки начальной позиции автоматически."), params(bottom = 10))
-        fenCard.addView(fenInput, params(bottom = 10))
-        fenCard.addView(actionButton("Анализировать эту позицию") {
-            val fen = fenInput.text.toString().trim()
-            if (fen.isBlank()) {
-                status.text = "Вставь FEN. Анализ пустой или нераспознанной позиции не запускается."
-            } else if (!Settings.canDrawOverlays(this)) {
-                enableOverlay()
-                status.text = "Сначала разреши отображение поверх других приложений."
-            } else {
-                startService(Intent(this, OverlayService::class.java).apply {
-                    action = OverlayService.ACTION_ANALYZE
-                    putExtra(OverlayService.EXTRA_FEN, fen)
-                })
-                status.text = "Ручной FEN отправлен на проверку и анализ."
-            }
-        })
-        content.addView(fenCard)
+        val autoCard = cardLayout()
+        autoCard.addView(sectionTitle("АВТОМАТИЧЕСКИЙ АНАЛИЗ"), params(bottom = 8))
+        autoCard.addView(bodyText("FEN вручную вводить не нужно. Запусти захват экрана и оставь шахматную доску видимой. Приложение должно само определить фигуры и передать подтверждённую позицию Stockfish."), params(bottom = 4))
+        content.addView(autoCard)
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
