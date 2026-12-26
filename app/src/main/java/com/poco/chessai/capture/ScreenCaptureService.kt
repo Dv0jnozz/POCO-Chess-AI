@@ -240,6 +240,12 @@ class ScreenCaptureService : Service() {
                                     startService(Intent(this, OverlayService::class.java).apply {
                                         action = OverlayService.ACTION_ANALYZE
                                         putExtra(OverlayService.EXTRA_FEN, fen)
+                                        // Board coordinates are translated from the downscaled
+                                        // analysis frame back to the captured display pixels.
+                                        putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left / scale).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top / scale).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize * 8 / scale).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, recognized.playerColor == 'b')
                                     })
                                 }
                             }
