@@ -48,9 +48,9 @@ class StockfishEngine(private val binary: File) {
             while (System.nanoTime() < deadline) {
                 val line = lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 if (line.startsWith("info ")) {
-                    Regex("""\\bdepth (\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { depth = it }
-                    val cp = Regex("""\\bscore cp (-?\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
-                    val mate = Regex("""\\bscore mate (-?\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                    Regex("""\bdepth (\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { depth = it }
+                    val cp = Regex("""\bscore cp (-?\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                    val mate = Regex("""\bscore mate (-?\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
                     if (cp != null) evaluation = "%.2f".format(java.util.Locale.US, cp / 100.0)
                     if (mate != null) evaluation = "M$mate"
                 }
