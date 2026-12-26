@@ -65,6 +65,25 @@ jobs:
           test "$(stat -c%s app/src/main/assets/models/chessq-lite-v4-int8.onnx)" -gt 1000000
           ls -lh app/src/main/assets/models/chessq-lite-v4-int8.onnx
 
+      - name: Validate ONNX model on CPU before packaging
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet onnxruntime numpy
+          python3 - <<'PY'
+          import numpy as np
+          import onnxruntime as ort
+          path = "app/src/main/assets/models/chessq-lite-v4-int8.onnx"
+          session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+          print("ONNX Runtime:", ort.__version__)
+          print("Inputs:", [(x.name, x.shape, x.type) for x in session.get_inputs()])
+          print("Outputs:", [(x.name, x.shape, x.type) for x in session.get_outputs()])
+          inp = session.get_inputs()[0]
+          shape = [1 if not isinstance(x, int) else x for x in inp.shape]
+          result = session.run(None, {inp.name: np.zeros(shape, dtype=np.float32)})
+          print("Smoke output:", [(x.shape, x.dtype) for x in result])
+          assert len(result) == 1 and result[0].shape == (1, 64, 13)
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
