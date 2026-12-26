@@ -23,4 +23,12 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+
+    androidResources {
+        noCompress += "onnx"
+    }
+}
+
+dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
 }
