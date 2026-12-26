@@ -181,6 +181,7 @@ class ScreenCaptureService : Service() {
                         lastPiecePlacement = null
                         stablePlacementFrames = 0
                         Log.d(TAG, "Board found, but piece recognition confidence or king validation was insufficient")
+                        publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "Доска найдена, но модель не уверена в фигурах. Проверяю следующий кадр.")
                     } else {
                         if (recognized.piecePlacement == lastPiecePlacement) {
                             stablePlacementFrames++
@@ -195,6 +196,10 @@ class ScreenCaptureService : Service() {
                         if (stablePlacementFrames >= REQUIRED_STABLE_FRAMES) {
                             val update = gameStateTracker.observe(recognized)
                             Log.i(TAG, update.message)
+                            publishOverlayStatus(
+                                if (update.analysisFen != null) "ПОЗИЦИЯ РАСПОЗНАНА" else "ПОЗИЦИЯ ОТСЛЕЖИВАЕТСЯ",
+                                update.message
+                            )
                             val fen = update.analysisFen
                             if (fen != null) {
                                 if (Settings.canDrawOverlays(this)) {
@@ -213,11 +218,23 @@ class ScreenCaptureService : Service() {
                 }
             } else {
                 Log.d(TAG, "No confident 8x8 board geometry candidate in sampled frame")
+                publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Не удалось уверенно выделить доску на экране. Проверь, что она полностью видна.")
             }
         } finally {
             if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
             fullBitmap.recycle()
         }
+    }
+
+    private fun publishOverlayStatus(status: String, detail: String) {
+        if (!Settings.canDrawOverlays(this)) return
+        runCatching {
+            startService(Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_STATUS
+                putExtra(OverlayService.EXTRA_STATUS, status)
+                putExtra(OverlayService.EXTRA_DETAIL, detail)
+            })
+        }.onFailure { Log.w(TAG, "Could not update overlay status", it) }
     }
 
     private fun stopCapture() {
