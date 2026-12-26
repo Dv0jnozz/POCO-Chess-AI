@@ -42,7 +42,7 @@ class OverlayService : Service() {
                 status.contains("ОШИБКА") -> "Сбой: ${detail.take(120)}"
                 status.contains("ПОИСК") && detail.contains("Доска не найдена") -> "Нет доски • ${detail.substringAfter("кадр ").take(12)}"
                 status.contains("ПОИСК") -> "Ищу доску…"
-                status.contains("РАСПОЗНАВАНИЕ") -> "Распознаю фигуры…"
+                status.contains("РАСПОЗНАВАНИЕ") -> detail.take(110)
                 detail.contains("ожидаю ход своей стороны", ignoreCase = true) -> "Жду свой ход"
                 detail.contains("очередь b", ignoreCase = true) -> "Жду ход чёрных"
                 detail.contains("очередь w", ignoreCase = true) -> "Жду ход белых"
