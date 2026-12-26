@@ -73,10 +73,12 @@ class OverlayService : Service() {
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, 0) }
         body?.addView(label("МОЯ СТОРОНА", 9f, muted, true))
         val sideRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        whiteButton = sideChoice("♔ Белые", 'w')
-        blackButton = sideChoice("♚ Чёрные", 'b')
-        sideRow.addView(whiteButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(3) })
-        sideRow.addView(blackButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(3) })
+        val whiteChoice = sideChoice("♔ Белые", 'w')
+        val blackChoice = sideChoice("♚ Чёрные", 'b')
+        whiteButton = whiteChoice
+        blackButton = blackChoice
+        sideRow.addView(whiteChoice, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(3) })
+        sideRow.addView(blackChoice, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(3) })
         body?.addView(sideRow)
         body?.addView(label("ЛУЧШИЙ ХОД", 9f, muted, true).apply { setPadding(0, dp(5), 0, 0) })
         moveView = label("—  →  —", 19f, white, true).apply { setPadding(0, 0, 0, 0) }
