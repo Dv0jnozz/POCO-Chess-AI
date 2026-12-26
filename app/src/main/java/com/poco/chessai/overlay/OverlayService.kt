@@ -292,8 +292,23 @@ class OverlayService : Service() {
 
     private fun formatMove(move: String): String {
         if (move.length < 4) return move
-        return "${move.substring(0, 2)}  →  ${move.substring(2, 4)}" +
-            if (move.length > 4) " =${move.last()}" else ""
+        val from = move.substring(0, 2)
+        val to = move.substring(2, 4)
+        val special = when (move) {
+            "e1g1", "e8g8" -> " · O-O"
+            "e1c1", "e8c8" -> " · O-O-O"
+            else -> ""
+        }
+        val promotion = if (move.length > 4) {
+            " = " + when (move.last().lowercaseChar()) {
+                'q' -> "Ферзь"
+                'r' -> "Ладья"
+                'b' -> "Слон"
+                'n' -> "Конь"
+                else -> move.last().toString()
+            }
+        } else ""
+        return "$from  →  $to$special$promotion"
     }
 
     private fun runOnMain(action: () -> Unit) {
