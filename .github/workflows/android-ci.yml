@@ -96,6 +96,9 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-audio -no-boot-anim
           disable-animations: true
+          # GitHub-hosted Ubuntu runners expose KVM. Keep acceleration enabled;
+          # the action otherwise adds -accel off, which this emulator build rejects.
+          disable-linux-hardware-acceleration: false
           script: gradle --no-daemon :app:connectedDebugAndroidTest
 
       - name: Upload debug APK
