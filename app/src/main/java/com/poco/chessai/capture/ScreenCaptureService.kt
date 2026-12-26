@@ -240,6 +240,10 @@ class ScreenCaptureService : Service() {
                                     startService(Intent(this, OverlayService::class.java).apply {
                                         action = OverlayService.ACTION_ANALYZE
                                         putExtra(OverlayService.EXTRA_FEN, fen)
+                                        putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left.toFloat() * width / analysisBitmap.width).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top.toFloat() * height / analysisBitmap.height).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize.toFloat() * 8 * width / analysisBitmap.width).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, (recognized.playerColor ?: selectedColor) == 'b')
                                     })
                                 }
                             }
