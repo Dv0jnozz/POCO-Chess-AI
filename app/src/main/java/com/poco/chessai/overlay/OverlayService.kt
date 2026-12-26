@@ -62,6 +62,9 @@ class OverlayService : Service() {
                 else -> "Синхронизирую позицию…"
             }
         }
+        if (intent?.action == ACTION_CLEAR_ARROW) {
+            arrowView?.visibility = View.GONE
+        }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
             boardLeft = intent.getIntExtra(EXTRA_BOARD_LEFT, 0)
@@ -336,6 +339,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
         const val ACTION_ANALYZE = "com.poco.chessai.overlay.ANALYZE"
         const val ACTION_STATUS = "com.poco.chessai.overlay.STATUS"
+        const val ACTION_CLEAR_ARROW = "com.poco.chessai.overlay.CLEAR_ARROW"
         const val EXTRA_STATUS = "status"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"

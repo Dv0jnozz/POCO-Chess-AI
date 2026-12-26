@@ -213,6 +213,11 @@ class ScreenCaptureService : Service() {
                             pendingStableFrames = 1
                         }
                         if (pendingStableFrames >= 2) {
+                            if (Settings.canDrawOverlays(this)) {
+                                startService(Intent(this, OverlayService::class.java).apply {
+                                    action = OverlayService.ACTION_CLEAR_ARROW
+                                })
+                            }
                             previousBoardFingerprint = fingerprint
                             pendingBoardFingerprint = null
                             pendingStableFrames = 0
