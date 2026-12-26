@@ -237,7 +237,7 @@ class ScreenCaptureService : Service() {
                                         putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left / scale).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top / scale).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize * 8 / scale).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, recognized.playerColor == 'b')
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, (recognized.playerColor ?: selectedColor) == 'b')
                                     })
                                 }
                             }
