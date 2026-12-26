@@ -140,7 +140,7 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             })
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Помощник запущен. Оставь доску полностью видимой; первую позицию он синхронизирует по следующему ходу."
+            status.text = "Помощник запущен. Оставь доску полностью видимой: он ищет стартовую позицию и отслеживает ходы."
         } else status.text = "Разрешение на захват экрана не выдано."
     }
 
