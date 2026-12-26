@@ -350,7 +350,7 @@ class ScreenCaptureService : Service() {
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 41
         private const val TAG = "ChessAIVision"
-        private const val ANALYSIS_INTERVAL_MS = 250L
+        private const val ANALYSIS_INTERVAL_MS = 100L
         private const val RECOGNITION_RETRY_INTERVAL_MS = 1_500L
         private const val MAX_ANALYSIS_WIDTH = 420
     }
