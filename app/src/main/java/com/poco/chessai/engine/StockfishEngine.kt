@@ -9,7 +9,7 @@ import java.io.OutputStreamWriter
 data class EngineResult(val bestMove: String, val evaluation: String, val depth: Int)
 
 class StockfishEngine(private val binary: File) {
-    fun analyze(fen: String, moveTimeMs: Int = 1500): EngineResult {
+    fun analyze(fen: String, moveTimeMs: Int = 350): EngineResult {
         require(fen.split(" ").size == 6) { "FEN должен содержать 6 полей" }
         require(binary.exists()) { "Движок Stockfish не найден в APK" }
         binary.setExecutable(true, true)
@@ -39,7 +39,7 @@ class StockfishEngine(private val binary: File) {
             send("isready")
             waitFor("readyok")
             send("setoption name Threads value 2")
-            send("setoption name Hash value 64")
+            send("setoption name Hash value 32")
             send("position fen $fen")
             send("go movetime $moveTimeMs")
             var depth = 0
