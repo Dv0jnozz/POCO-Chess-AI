@@ -20,6 +20,7 @@ class StockfishEngine(private val binary: File) {
     private var lines = LinkedBlockingQueue<String>()
     private var readerThread: Thread? = null
     private var configured = false
+    private var searchActive = false
 
     @Synchronized
     fun analyze(fen: String, moveTimeMs: Int = 350): EngineResult {
@@ -30,12 +31,16 @@ class StockfishEngine(private val binary: File) {
         try {
             // If an older search was interrupted, finish stopping it before
             // issuing a new position to the same UCI process.
-            writer.write("stop"); writer.newLine(); writer.flush()
-            drainUntilBestMove(1500L, allowMissing = true)
+            if (searchActive) {
+                writer.write("stop"); writer.newLine(); writer.flush()
+                drainUntilBestMove(1500L, allowMissing = true)
+                searchActive = false
+            }
 
             writer.write("position fen $fen"); writer.newLine()
             writer.write("go movetime $moveTimeMs"); writer.newLine()
             writer.flush()
+            searchActive = true
 
             var depth = 0
             var evaluation = "—"
@@ -51,7 +56,7 @@ class StockfishEngine(private val binary: File) {
                 }
                 if (line.startsWith("bestmove ")) {
                     val move = line.split(" ").getOrNull(1)
-                    if (!move.isNullOrBlank() && move != "(none)") return EngineResult(move, evaluation, depth)
+                    if (!move.isNullOrBlank() && move != "(none)") { searchActive = false; return EngineResult(move, evaluation, depth) }
                     error("Stockfish не нашёл допустимый ход")
                 }
             }
@@ -61,6 +66,7 @@ class StockfishEngine(private val binary: File) {
             // Stop the active search before allowing the next queued request.
             runCatching { writer.write("stop"); writer.newLine(); writer.flush() }
             runCatching { drainUntilBestMove(2500L, allowMissing = true) }
+            searchActive = false
             Thread.currentThread().interrupt()
             throw interrupted
         } catch (failure: Exception) {
@@ -135,6 +141,7 @@ class StockfishEngine(private val binary: File) {
         process = null
         input = null
         configured = false
+        searchActive = false
         readerThread = null
         lines = LinkedBlockingQueue()
     }
