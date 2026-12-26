@@ -31,11 +31,11 @@ class MainActivity : Activity() {
     private var showOverlayAfterPermission = false
     private var toneGenerator: ToneGenerator? = null
 
-    private val bg = Color.rgb(12, 18, 30)
-    private val card = Color.rgb(24, 34, 51)
-    private val accent = Color.rgb(139, 207, 220)
+    private val bg = Color.rgb(8, 15, 27)
+    private val card = Color.rgb(19, 31, 48)
+    private val accent = Color.rgb(39, 210, 197)
     private val textMain = Color.rgb(239, 244, 250)
-    private val textMuted = Color.rgb(165, 180, 198)
+    private val textMuted = Color.rgb(155, 174, 193)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,6 +92,9 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(126, 145, 164))
         })
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
+        content.alpha = 0f
+        content.translationY = dp(14).toFloat()
+        content.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun showSetup() {
@@ -139,6 +142,9 @@ class MainActivity : Activity() {
             addView(content)
         }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        scroll.alpha = 0f
+        scroll.translationY = dp(14).toFloat()
+        scroll.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun enableOverlay() {
