@@ -1,0 +1,150 @@
+package com.poco.chessai.vision
+
+/**
+ * Reconstructs the parts of FEN that can be tracked from successive stable
+ * board images. A mid-game first frame has unknown turn/history and is never
+ * sent to Stockfish until a subsequent single move is observed.
+ */
+class LiveGameStateTracker {
+    data class Update(
+        val analysisFen: String?,
+        val message: String,
+    )
+
+    private var previous: CharArray? = null
+    private var playerColor: Char? = null
+    private var sideToMove: Char? = null
+    private var castling = "-"
+    private var enPassant = "-"
+    private var halfmove = 0
+    private var fullmove = 1
+    private var lastAnalyzedFen: String? = null
+
+    @Synchronized
+    fun observe(recognition: ChessPieceRecognizer.Result): Update {
+        if (recognition.playerColor != null) playerColor = recognition.playerColor
+        val current = parsePlacement(recognition.piecePlacement)
+            ?: return Update(null, "Некорректная расстановка фигур")
+
+        val old = previous
+        if (old == null) {
+            previous = current
+            if (recognition.piecePlacement == START_PLACEMENT) {
+                sideToMove = 'w'
+                castling = "KQkq"
+                enPassant = "-"
+                halfmove = 0
+                fullmove = 1
+            }
+            return maybeAnalyze(recognition.piecePlacement, "Начальная позиция сохранена")
+        }
+
+        if (old.contentEquals(current)) {
+            return maybeAnalyze(recognition.piecePlacement, "Позиция стабильна")
+        }
+
+        val changed = (0 until 64).filter { old[it] != current[it] }
+        val sources = changed.filter { old[it] != '.' && current[it] == '.' }
+        val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
+        val mover = moverColors.singleOrNull()
+
+        // One normal move changes at most two source/destination squares;
+        // castling changes four. More changes can mean a missed frame or
+        // animation, so do not guess the side to move.
+        if (changed.size > 4 || sources.isEmpty() || mover == null) {
+            previous = current
+            sideToMove = null
+            enPassant = "-"
+            return Update(null, "Изменилось несколько клеток: жду следующего устойчивого хода")
+        }
+
+        if (sideToMove != null && sideToMove != mover) {
+            // At least one transition was missed. Re-synchronize from the
+            // next observed move instead of passing a possibly wrong FEN.
+            previous = current
+            sideToMove = null
+            enPassant = "-"
+            return Update(null, "Пропущен переход позиции: повторная синхронизация")
+        }
+
+        val capture = changed.any { old[it] != '.' && current[it] != '.' }
+        val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
+        updateCastlingRights(old, current)
+        enPassant = findEnPassantTarget(old, current, sources)
+        halfmove = if (pawnMove || capture) 0 else halfmove + 1
+        if (mover == 'b') fullmove++
+        sideToMove = if (mover == 'w') 'b' else 'w'
+        previous = current
+
+        return maybeAnalyze(recognition.piecePlacement, "Ход распознан; очередь $sideToMove")
+    }
+
+    private fun maybeAnalyze(placement: String, message: String): Update {
+        val ownColor = playerColor
+        val turn = sideToMove
+        if (ownColor == null || turn == null || ownColor != turn) {
+            return Update(null, "$message; ожидаю ход своей стороны")
+        }
+        val fen = "$placement $turn $castling $enPassant $halfmove $fullmove"
+        if (fen == lastAnalyzedFen) return Update(null, message)
+        lastAnalyzedFen = fen
+        return Update(fen, "$message; передаю позицию Stockfish")
+    }
+
+    private fun updateCastlingRights(old: CharArray, current: CharArray) {
+        if (old[60] == 'K' && current[60] != 'K') removeRights("KQ")
+        if (old[4] == 'k' && current[4] != 'k') removeRights("kq")
+        if (old[56] == 'R' && current[56] != 'R') removeRights("Q")
+        if (old[63] == 'R' && current[63] != 'R') removeRights("K")
+        if (old[0] == 'r' && current[0] != 'r') removeRights("q")
+        if (old[7] == 'r' && current[7] != 'r') removeRights("k")
+        if (castling.isEmpty()) castling = "-"
+    }
+
+    private fun removeRights(rights: String) {
+        castling = castling.filterNot { it in rights }
+        if (castling.isEmpty()) castling = "-"
+    }
+
+    private fun findEnPassantTarget(old: CharArray, current: CharArray, sources: List<Int>): String {
+        for (from in sources) {
+            val piece = old[from]
+            if (piece != 'P' && piece != 'p') continue
+            val destination = (0 until 64).firstOrNull { index ->
+                current[index] == piece && old[index] != piece &&
+                    (index % 8) == (from % 8) && kotlin.math.abs(index / 8 - from / 8) == 2
+            } ?: continue
+            val middleRow = (from / 8 + destination / 8) / 2
+            val file = ('a'.code + from % 8).toChar()
+            val rank = ('8'.code - middleRow).toChar()
+            return "$file$rank"
+        }
+        return "-"
+    }
+
+    private fun parsePlacement(placement: String): CharArray? {
+        val rows = placement.split('/')
+        if (rows.size != 8) return null
+        val board = CharArray(64) { '.' }
+        for (row in 0 until 8) {
+            var file = 0
+            for (symbol in rows[row]) {
+                if (symbol in '1'..'8') {
+                    file += symbol.digitToInt()
+                } else if (symbol in "PNBRQKpnbrqk") {
+                    if (file >= 8) return null
+                    board[row * 8 + file] = symbol
+                    file++
+                } else return null
+            }
+            if (file != 8) return null
+        }
+        if (board.count { it == 'K' } != 1 || board.count { it == 'k' } != 1) return null
+        return board
+    }
+
+    companion object {
+        private const val START_PLACEMENT =
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+    }
+}
