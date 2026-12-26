@@ -22,6 +22,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import com.poco.chessai.vision.BoardGeometryDetector
+import com.poco.chessai.vision.ChessPieceRecognizer
 
 /**
  * Owns the user-approved screen capture session.
@@ -34,6 +35,9 @@ class ScreenCaptureService : Service() {
     private var visionThread: HandlerThread? = null
     private var visionHandler: Handler? = null
     private val boardDetector = BoardGeometryDetector()
+    private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
+    private var lastPiecePlacement: String? = null
+    private var stablePlacementFrames = 0
     @Volatile private var lastAnalysisAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -155,8 +159,42 @@ class ScreenCaptureService : Service() {
         } else fullBitmap
         try {
             val bounds = boardDetector.detect(analysisBitmap)
-            if (bounds != null) {
-                Log.i(TAG, "Board geometry candidate: left=${bounds.left}, top=${bounds.top}, square=${bounds.squareSize}, confidence=${bounds.confidence}")
+            if (bounds != null &&
+                bounds.left >= 0 && bounds.top >= 0 &&
+                bounds.right <= analysisBitmap.width &&
+                bounds.bottom <= analysisBitmap.height
+            ) {
+                val boardBitmap = Bitmap.createBitmap(
+                    analysisBitmap,
+                    bounds.left,
+                    bounds.top,
+                    bounds.squareSize * 8,
+                    bounds.squareSize * 8
+                )
+                try {
+                    val recognized = pieceRecognizer.recognize(boardBitmap)
+                    if (recognized == null) {
+                        lastPiecePlacement = null
+                        stablePlacementFrames = 0
+                        Log.d(TAG, "Board found, but piece recognition confidence or king validation was insufficient")
+                    } else {
+                        if (recognized.piecePlacement == lastPiecePlacement) {
+                            stablePlacementFrames++
+                        } else {
+                            lastPiecePlacement = recognized.piecePlacement
+                            stablePlacementFrames = 1
+                        }
+                        Log.i(
+                            TAG,
+                            "Piece map candidate: confidence=${recognized.confidence}, minSquare=${recognized.minSquareConfidence}, playerColor=${recognized.playerColor}, stableFrames=$stablePlacementFrames, placement=${recognized.piecePlacement}"
+                        )
+                        if (stablePlacementFrames >= REQUIRED_STABLE_FRAMES) {
+                            Log.i(TAG, "Stable 64-square position recognized. Waiting for game-state/turn tracking before engine analysis.")
+                        }
+                    }
+                } finally {
+                    boardBitmap.recycle()
+                }
             } else {
                 Log.d(TAG, "No confident 8x8 board geometry candidate in sampled frame")
             }
@@ -205,6 +243,7 @@ class ScreenCaptureService : Service() {
         private const val TAG = "POCOChessVision"
         private const val ANALYSIS_INTERVAL_MS = 900L
         private const val MAX_ANALYSIS_WIDTH = 420
+        private const val REQUIRED_STABLE_FRAMES = 3
     }
 
     private object ActivityResultCode {
