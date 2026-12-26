@@ -26,13 +26,14 @@ import com.poco.chessai.capture.ScreenCaptureService
 import com.poco.chessai.overlay.OverlayService
 
 class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
     private lateinit var status: TextView
     private var showOverlayAfterPermission = false
     private var toneGenerator: ToneGenerator? = null
 
     private val bg = Color.rgb(12, 18, 30)
     private val card = Color.rgb(24, 34, 51)
-    private val accent = Color.rgb(111, 190, 210)
+    private val accent = Color.rgb(139, 207, 220)
     private val textMain = Color.rgb(239, 244, 250)
     private val textMuted = Color.rgb(165, 180, 198)
 
@@ -41,81 +42,111 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
+        toneGenerator = ToneGenerator(AudioManager.STREAM_SYSTEM, 40)
 
-        toneGenerator = ToneGenerator(AudioManager.STREAM_SYSTEM, 45)
-        status = TextView(this).apply {
-            text = "Готово к работе. Включи плавающую панель или запусти захват экрана."
-            textSize = 14f
-            setTextColor(textMain)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(card, 16)
-        }
+        root = FrameLayout(this)
+        root.addView(ChessBackdropView(), FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        showWelcome()
+    }
+
+    private fun showWelcome() {
         val content = LinearLayout(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(28))
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(36))
         }
+        val icon = TextView(this).apply {
+            text = "♞"
+            gravity = Gravity.CENTER
+            textSize = 62f
+            setTextColor(Color.rgb(17, 36, 48))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accent)
+                setStroke(dp(2), Color.argb(150, 255, 255, 255))
+            }
+            elevation = dp(12).toFloat()
+        }
+        content.addView(icon, LinearLayout.LayoutParams(dp(116), dp(116)).apply { bottomMargin = dp(28) })
         content.addView(TextView(this).apply {
-            text = "♞  CHESS AI"
-            textSize = 27f
+            text = "CHESS AI"
+            textSize = 31f
+            letterSpacing = 0.16f
+            gravity = Gravity.CENTER
             setTextColor(textMain)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = Gravity.CENTER_VERTICAL
-        }, params(bottom = 4))
+        }, params(bottom = 8))
         content.addView(TextView(this).apply {
-            text = "Шахматный помощник"
+            text = "Умный анализ шахматных позиций"
             textSize = 14f
-            setTextColor(accent)
-        }, params(bottom = 18))
-        content.addView(sectionTitle("СОСТОЯНИЕ"), params(bottom = 8))
-        content.addView(status, params(bottom = 18))
+            gravity = Gravity.CENTER
+            setTextColor(textMuted)
+        }, params(bottom = 34))
+        content.addView(actionButton("Включить CHESS AI") { showSetup() }, params(bottom = 14))
+        content.addView(TextView(this).apply {
+            text = "Режим для тренировок и разбора партий"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(126, 145, 164))
+        })
+        root.addView(content, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun showSetup() {
+        root.removeViews(1, root.childCount - 1)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(28), dp(22), dp(28))
+        }
+        content.addView(TextView(this).apply {
+            text = "Настройка CHESS AI"
+            textSize = 25f
+            setTextColor(textMain)
+            typeface = Typeface.DEFAULT_BOLD
+        }, params(bottom = 6))
+        content.addView(bodyText("Нужно выдать два разрешения. Это стандартные системные запросы Android."), params(bottom = 22))
+
+        status = TextView(this).apply {
+            text = "Шаг 1 из 2 · Разреши захват экрана"
+            textSize = 13f
+            setTextColor(textMain)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(Color.rgb(34, 49, 68), 14)
+        }
+        content.addView(status, params(bottom = 16))
 
         val captureCard = cardLayout()
-        captureCard.addView(sectionTitle("ТРАНСЛЯЦИЯ ЭКРАНА"), params(bottom = 5))
-        captureCard.addView(bodyText("Захват экрана распознаёт доску и фигуры на устройстве. После подтверждения устойчивой позиции приложение отслеживает ход и запускает Stockfish для твоей стороны."), params(bottom = 12))
-        captureCard.addView(actionButton("Запустить помощник") {
+        captureCard.addView(stepTitle("01", "Захват экрана"), params(bottom = 7))
+        captureCard.addView(bodyText("Android покажет системное окно подтверждения. Захват нужен, чтобы распознать шахматную доску в тренировочной партии."), params(bottom = 12))
+        captureCard.addView(actionButton("Разрешить захват экрана") {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
             startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
-        }, params(bottom = 8))
-        captureCard.addView(secondaryButton("Остановить захват") {
-            stopService(Intent(this, ScreenCaptureService::class.java))
-            status.text = "Захват экрана остановлен."
         })
         content.addView(captureCard, params(bottom = 14))
 
         val overlayCard = cardLayout()
-        overlayCard.addView(sectionTitle("ПЛАВАЮЩАЯ ПАНЕЛЬ"), params(bottom = 12))
-        overlayCard.addView(actionButton("Показать панель") { enableOverlay() }, params(bottom = 8))
-        overlayCard.addView(secondaryButton("Скрыть панель") {
-            stopService(Intent(this, OverlayService::class.java).apply { action = OverlayService.ACTION_STOP })
-            status.text = "Плавающая панель скрыта."
-        })
+        overlayCard.addView(stepTitle("02", "Плавающая панель"), params(bottom = 7))
+        overlayCard.addView(bodyText("Разреши CHESS AI отображаться поверх других окон, чтобы видеть панель анализа."), params(bottom = 12))
+        overlayCard.addView(actionButton("Разрешить плавающую панель") { enableOverlay() })
         content.addView(overlayCard, params(bottom = 14))
 
-        val autoCard = cardLayout()
-        autoCard.addView(sectionTitle("АВТОМАТИЧЕСКИЙ АНАЛИЗ"), params(bottom = 8))
-        autoCard.addView(bodyText("FEN вручную вводить не нужно. Запусти захват экрана и оставь шахматную доску видимой. Приложение должно само определить фигуры и передать подтверждённую позицию Stockfish."), params(bottom = 4))
-        content.addView(autoCard)
-
+        content.addView(secondaryButton("Назад") { showWelcome() })
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
             isFillViewport = true
             addView(content)
         }
-        val root = FrameLayout(this)
-        root.addView(ChessBackdropView(), FrameLayout.LayoutParams(-1, -1))
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
     }
 
     private fun enableOverlay() {
         if (Settings.canDrawOverlays(this)) {
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Панель включена. Перетаскивай её за заголовок."
+            status.text = "✓ Плавающая панель разрешена и включена."
         } else {
             showOverlayAfterPermission = true
-            status.text = "Разреши отображение поверх других приложений и вернись сюда."
+            status.text = "Открой системные настройки и разреши показ поверх других приложений."
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
     }
@@ -125,7 +156,7 @@ class MainActivity : Activity() {
         if (showOverlayAfterPermission && Settings.canDrawOverlays(this)) {
             showOverlayAfterPermission = false
             startService(Intent(this, OverlayService::class.java))
-            status.text = "Панель включена."
+            status.text = "✓ Плавающая панель разрешена и включена."
         }
     }
 
@@ -139,8 +170,7 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             })
-            startService(Intent(this, OverlayService::class.java))
-            status.text = "Помощник запущен. Оставь доску полностью видимой: он ищет стартовую позицию и отслеживает ходы."
+            status.text = "✓ Захват экрана включён. Шаг 2 из 2 · Разреши плавающую панель."
         } else status.text = "Разрешение на захват экрана не выдано."
     }
 
@@ -151,29 +181,32 @@ class MainActivity : Activity() {
     }
     private fun cardLayout() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(14), dp(14), dp(14))
-        background = rounded(card, 18)
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = rounded(card, 19)
+        elevation = dp(3).toFloat()
     }
-    private fun sectionTitle(value: String) = TextView(this).apply {
-        text = value; textSize = 11f; letterSpacing = 0.08f
-        setTextColor(accent); typeface = Typeface.DEFAULT_BOLD
+    private fun stepTitle(number: String, title: String) = TextView(this).apply {
+        text = "$number   $title"; textSize = 16f
+        setTextColor(textMain); typeface = Typeface.DEFAULT_BOLD
     }
     private fun bodyText(value: String) = TextView(this).apply {
         text = value; textSize = 13f; setTextColor(textMuted); setLineSpacing(dp(2).toFloat(), 1f)
     }
-    private fun playClick() { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 65) }
+    private fun playClick() { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 60) }
     private fun animatePress(view: View) {
-        view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(65).withEndAction {
+        view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(60).withEndAction {
             view.animate().scaleX(1f).scaleY(1f).setDuration(110).setInterpolator(DecelerateInterpolator()).start()
         }.start()
     }
     private fun actionButton(value: String, action: () -> Unit) = Button(this).apply {
         text = value; textSize = 14f; isAllCaps = false; setTextColor(Color.rgb(8, 24, 35))
-        background = rounded(accent, 13); setOnClickListener { playClick(); animatePress(this); action() }
+        background = rounded(accent, 14)
+        setOnClickListener { playClick(); animatePress(this); action() }
     }
     private fun secondaryButton(value: String, action: () -> Unit) = Button(this).apply {
         text = value; textSize = 14f; isAllCaps = false; setTextColor(textMain)
-        background = rounded(Color.rgb(43, 57, 77), 13); setOnClickListener { playClick(); animatePress(this); action() }
+        background = rounded(Color.rgb(43, 57, 77), 14)
+        setOnClickListener { playClick(); animatePress(this); action() }
     }
 
     override fun onDestroy() {
@@ -215,7 +248,5 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CAPTURE = 1001
-        const val PREFERENCES = "poco_chess_settings"
-        const val KEY_PLAYER_COLOR = "player_color"
     }
 }
