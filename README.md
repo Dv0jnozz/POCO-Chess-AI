@@ -66,3 +66,8 @@ The main screen now lets the player explicitly choose White or Black. This prefe
 ## Current recognition troubleshooting
 
 The compact overlay now reports short live states in the best-move row (board search, piece recognition, waiting for a turn, and analysis) instead of leaving an unexplained dash. ChessQ Lite V4 uses per-square logits with class order documented by its model publisher; recognition confidence thresholds were relaxed so a single uncertain square does not reject an otherwise valid full-board prediction. This is a calibration change, not proof of recognition accuracy on every Chess.com theme. Device validation is still required.
+
+
+### POCO X6 Pro capture profile
+
+The first live-capture calibration target is a 1220x2712 portrait display. The screen frame is resized to a maximum analysis width of 420 pixels; board geometry uses a coarse-to-fine search constrained to boards occupying at least 72% of the analysis frame width. The capture service logs the actual ImageReader dimensions and detected board rectangle/confidence so a device test can distinguish capture-size mismatch from board-localization failure. These settings are calibration aids, not a claim that piece recognition is already validated on-device.
