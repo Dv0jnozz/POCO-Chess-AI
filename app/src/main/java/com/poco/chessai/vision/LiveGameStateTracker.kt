@@ -9,6 +9,7 @@ class LiveGameStateTracker {
     data class Update(
         val analysisFen: String?,
         val message: String,
+        val accepted: Boolean = true,
     )
 
     private var previous: CharArray? = null
@@ -19,6 +20,8 @@ class LiveGameStateTracker {
     private var halfmove = 0
     private var fullmove = 1
     private var lastAnalyzedFen: String? = null
+    private var rejectedPlacement: String? = null
+    private var rejectedPlacementCount = 0
 
     @Synchronized
     fun setPlayerColor(color: Char) {
@@ -53,51 +56,81 @@ class LiveGameStateTracker {
         val emptyingSquares = changed.filter { old[it] != '.' && current[it] == '.' }
         val movingDestinations = changed.filter { current[it] != '.' && current[it] != old[it] }
         val expectedMover = sideToMove
-        val sources = when {
-            expectedMover != null -> emptyingSquares.filter {
-                (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover
-            }
-            else -> {
-                val matching = emptyingSquares.filter { source ->
-                    movingDestinations.any { destination -> current[destination] == old[source] }
-                }
-                if (matching.isNotEmpty()) matching else emptyingSquares
-            }
+        val matchingSources = emptyingSquares.filter { source ->
+            movingDestinations.any { destination -> current[destination] == old[source] }
         }
+        val fallbackSources = if (matchingSources.isNotEmpty()) matchingSources else emptyingSquares
+        val expectedSources = if (expectedMover != null) {
+            fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
+        } else emptyList()
+        // Normally use the expected side. If a capture frame was missed,
+        // recover the actual mover from the changed squares instead of
+        // rejecting every later position forever.
+        val sources = if (expectedSources.isNotEmpty()) expectedSources else fallbackSources
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
-        // One normal move changes at most two source/destination squares;
-        // castling changes four. En-passant also empties the captured pawn's
-        // square, so source selection is constrained by side-to-move or by
-        // matching the moved piece at its destination.
+        // A single move (including castling/en-passant) is recoverable even
+        // when the expected side was stale. More than four changed squares
+        // means multiple frames/plies may have been skipped; retry once, then
+        // rebase the tracker so it cannot remain stuck on an obsolete board.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
-            previous = current
-            sideToMove = null
-            enPassant = "-"
-            return Update(null, "Изменилось несколько клеток: жду следующего устойчивого хода")
+            return rejectOrResync(recognition.piecePlacement, current, "Переход позиции неоднозначен")
         }
 
-        if (sideToMove != null && sideToMove != mover) {
-            // At least one transition was missed. Re-synchronize from the
-            // next observed move instead of passing a possibly wrong FEN.
-            previous = current
-            sideToMove = null
+        val missedTransition = sideToMove != null && sideToMove != mover
+        if (missedTransition) {
+            // A capture frame was missed. Trust the detected mover and discard
+            // historical rights that can no longer be reconstructed safely.
+            castling = "-"
             enPassant = "-"
-            return Update(null, "Пропущен переход позиции: повторная синхронизация")
+            halfmove = 0
+            if (mover == 'b') fullmove++
+        } else {
+            updateCastlingRights(old, current)
+            enPassant = findEnPassantTarget(old, current, sources)
+            val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
+                emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
+            val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
+            halfmove = if (pawnMove || capture) 0 else halfmove + 1
+            if (mover == 'b') fullmove++
         }
 
-        val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
-            emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
-        val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
-        updateCastlingRights(old, current)
-        enPassant = findEnPassantTarget(old, current, sources)
-        halfmove = if (pawnMove || capture) 0 else halfmove + 1
-        if (mover == 'b') fullmove++
         sideToMove = if (mover == 'w') 'b' else 'w'
         previous = current
+        val syncMessage = if (missedTransition) {
+            "Очередь восстановлена после пропущенного кадра; очередь $sideToMove"
+        } else "Ход распознан; очередь $sideToMove"
+        return maybeAnalyze(recognition.piecePlacement, syncMessage)
+    }
 
-        return maybeAnalyze(recognition.piecePlacement, "Ход распознан; очередь $sideToMove")
+    private fun rejectOrResync(placement: String, current: CharArray, reason: String): Update {
+        if (rejectedPlacement == placement) {
+            rejectedPlacementCount++
+        } else {
+            rejectedPlacement = placement
+            rejectedPlacementCount = 1
+        }
+        if (rejectedPlacementCount < 2) {
+            return Update(null, "$reason; повторяю распознавание", accepted = false)
+        }
+
+        // Two identical recognitions confirm that the old baseline is stale.
+        // Rebase the board and resume analysis for the configured player instead
+        // of leaving sideToMove=null forever on an unchanged position. This is
+        // a recovery baseline: castling/en-passant history is intentionally lost.
+        previous = current
+        sideToMove = playerColor
+        castling = "-"
+        enPassant = "-"
+        halfmove = 0
+        lastAnalyzedFen = null
+        rejectedPlacement = null
+        rejectedPlacementCount = 0
+        return maybeAnalyze(
+            placement,
+            "Позиция синхронизирована заново; восстановлена очередь выбранной стороны"
+        )
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {

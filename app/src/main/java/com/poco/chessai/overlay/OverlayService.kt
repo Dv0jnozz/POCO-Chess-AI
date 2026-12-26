@@ -44,6 +44,13 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { removePanel(); stopSelf(); return START_NOT_STICKY }
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        if (intent?.action == ACTION_OPEN) {
+            preferences.edit().putBoolean(KEY_PANEL_DISMISSED, false).apply()
+        } else if (preferences.getBoolean(KEY_PANEL_DISMISSED, false)) {
+            if (intent?.action == ACTION_CLEAR_ARROW) arrowView?.visibility = View.GONE
+            return START_STICKY
+        }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (panel == null) showPanel()
         if (intent?.action == ACTION_STATUS) {
@@ -63,8 +70,8 @@ class OverlayService : Service() {
             }
         }
         if (intent?.action == ACTION_CLEAR_ARROW) {
-            clearMoveArrow()
-            moveView?.text = "Жду изменения позиции…"
+            // Clearing a stale arrow must never cancel an active Stockfish search.
+            arrowView?.visibility = View.GONE
         }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
@@ -111,7 +118,7 @@ class OverlayService : Service() {
             setOnClickListener { collapsed = !collapsed; body?.visibility = if (collapsed) View.GONE else View.VISIBLE; text = if (collapsed) "+" else "−" }
         }
         header.addView(fold)
-        header.addView(label("×", 18f, ink, true).apply { setOnClickListener { stopSelf() } })
+        header.addView(label("×", 18f, ink, true).apply { setOnClickListener { dismissPanel() } })
         root.addView(header)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, 0) }
         body?.addView(label("МОЯ СТОРОНА", 9f, muted, true))
@@ -215,16 +222,8 @@ class OverlayService : Service() {
         worker.start()
     }
 
-    private fun clearMoveArrow() {
-        arrowView?.visibility = View.GONE
-        synchronized(analysisLock) {
-            analysisGeneration++
-            analysisThread?.interrupt()
-            analysisThread = null
-        }
-    }
-
     private fun showMoveArrow(move: String) {
+        if (getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean(KEY_PANEL_DISMISSED, false)) return
         if (move.length < 4 || boardSize <= 0) return
         val wm = windowManager ?: return
         val view = arrowView ?: MoveArrowView().also { created ->
@@ -246,7 +245,7 @@ class OverlayService : Service() {
 
     private inner class MoveArrowView : View(this@OverlayService) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(45, 205, 120)
+            color = Color.rgb(255, 183, 44)
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -261,6 +260,8 @@ class OverlayService : Service() {
             left = boardLeft; top = boardTop; size = boardSize
             flipped = boardFlipped; move = bestMove
             visibility = View.VISIBLE
+            alpha = 0f
+            animate().alpha(1f).setDuration(220).start()
             invalidate()
         }
 
@@ -280,30 +281,41 @@ class OverlayService : Service() {
             }
             val (x1, y1) = point(move.substring(0, 2))
             val (x2, y2) = point(move.substring(2, 4))
-            val dx = x2 - x1
-            val dy = y2 - y1
+            val cell = size / 8f
+            val knight = (kotlin.math.abs(move[0] - move[2]) == 1 && kotlin.math.abs(move[1] - move[3]) == 2) ||
+                (kotlin.math.abs(move[0] - move[2]) == 2 && kotlin.math.abs(move[1] - move[3]) == 1)
+            val head = (cell * 0.43f).coerceAtLeast(19f)
+            val shaft = (cell * 0.19f).coerceAtLeast(9f)
+            val elbowX = if (kotlin.math.abs(x2 - x1) > kotlin.math.abs(y2 - y1)) x2 else x1
+            val elbowY = if (elbowX == x1) y2 else y1
+            val dx = x2 - if (knight) elbowX else x1
+            val dy = y2 - if (knight) elbowY else y1
             val length = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
             val ux = dx / length
             val uy = dy / length
-            val head = (size / 8f * 0.30f).coerceAtLeast(15f)
-            val endX = x2 - ux * head * 0.65f
-            val endY = y2 - uy * head * 0.65f
+            val route = Path().apply {
+                moveTo(x1, y1)
+                if (knight) lineTo(elbowX, elbowY)
+                lineTo(x2, y2)
+            }
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = (size / 8f * 0.13f).coerceAtLeast(7f)
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = shaft
+            paint.alpha = 85
+            canvas.drawPath(route, paint)
+            paint.strokeWidth = shaft * 0.72f
             paint.alpha = 220
-            canvas.drawLine(x1, y1, endX, endY, paint)
-            val path = Path().apply {
+            canvas.drawPath(route, paint)
+            val tip = Path().apply {
                 moveTo(x2, y2)
-                lineTo(x2 - ux * head - uy * head * 0.65f, y2 - uy * head + ux * head * 0.65f)
-                lineTo(x2 - ux * head + uy * head * 0.65f, y2 - uy * head - ux * head * 0.65f)
+                lineTo(x2 - ux * head - uy * head * 0.62f, y2 - uy * head + ux * head * 0.62f)
+                lineTo(x2 - ux * head + uy * head * 0.62f, y2 - uy * head - ux * head * 0.62f)
                 close()
             }
             paint.style = Paint.Style.FILL
-            canvas.drawPath(path, paint)
-            paint.alpha = 255
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = (size / 8f * 0.06f).coerceAtLeast(4f)
-            canvas.drawCircle(x1, y1, head * 0.42f, paint)
+            paint.alpha = 225
+            canvas.drawPath(tip, paint)
         }
     }
 
@@ -332,6 +344,12 @@ class OverlayService : Service() {
         android.os.Handler(mainLooper).post(action)
     }
 
+    private fun dismissPanel() {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .edit().putBoolean(KEY_PANEL_DISMISSED, true).apply()
+        removePanel()
+    }
+
     private fun removePanel() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
         panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
@@ -347,6 +365,7 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
+        const val ACTION_OPEN = "com.poco.chessai.overlay.OPEN"
         const val ACTION_ANALYZE = "com.poco.chessai.overlay.ANALYZE"
         const val ACTION_STATUS = "com.poco.chessai.overlay.STATUS"
         const val ACTION_CLEAR_ARROW = "com.poco.chessai.overlay.CLEAR_ARROW"
@@ -359,5 +378,6 @@ class OverlayService : Service() {
         const val EXTRA_BOARD_FLIPPED = "board_flipped"
         private const val PREFERENCES = "poco_chess_settings"
         private const val KEY_PLAYER_COLOR = "player_color"
+        private const val KEY_PANEL_DISMISSED = "overlay_panel_dismissed"
     }
 }
