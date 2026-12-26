@@ -84,6 +84,9 @@ class ScreenCaptureService : Service() {
 
     private fun startCapture(resultCode: Int, data: Intent) {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
+            .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
+        gameStateTracker.setPlayerColor(selectedColor)
         projection = manager.getMediaProjection(resultCode, data)
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
