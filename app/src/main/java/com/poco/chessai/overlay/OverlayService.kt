@@ -33,6 +33,10 @@ class OverlayService : Service() {
         if (intent?.action == ACTION_STOP) { removePanel(); stopSelf(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (panel == null) showPanel()
+        if (intent?.action == ACTION_STATUS) {
+            statusView?.text = intent.getStringExtra(EXTRA_STATUS).orEmpty()
+            detailView?.text = intent.getStringExtra(EXTRA_DETAIL).orEmpty()
+        }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
             analyze(fen)
@@ -136,6 +140,9 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
         const val ACTION_ANALYZE = "com.poco.chessai.overlay.ANALYZE"
+        const val ACTION_STATUS = "com.poco.chessai.overlay.STATUS"
+        const val EXTRA_STATUS = "status"
+        const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"
     }
 }
