@@ -23,7 +23,7 @@ class StockfishEngine(private val binary: File) {
     private var searchActive = false
 
     @Synchronized
-    fun analyze(fen: String, moveTimeMs: Int = 350): EngineResult {
+    fun analyze(fen: String, moveTimeMs: Int = 500): EngineResult {
         require(fen.split(" ").size == 6) { "FEN должен содержать 6 полей" }
         require(moveTimeMs in 100..10000) { "Некорректное время анализа" }
         ensureStarted()
@@ -105,8 +105,9 @@ class StockfishEngine(private val binary: File) {
         }, "StockfishOutput").apply { isDaemon = true; start() }
         send("uci")
         waitForToken("uciok", 10000)
-        send("setoption name Threads value 2")
-        send("setoption name Hash value 32")
+        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        send("setoption name Threads value $cpuThreads")
+        send("setoption name Hash value 256")
         send("isready")
         waitForToken("readyok", 10000)
         configured = true
