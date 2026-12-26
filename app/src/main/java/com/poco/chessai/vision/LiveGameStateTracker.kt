@@ -22,7 +22,7 @@ class LiveGameStateTracker {
 
     @Synchronized
     fun observe(recognition: ChessPieceRecognizer.Result): Update {
-        if (recognition.playerColor != null) playerColor = recognition.playerColor
+        if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
             ?: return Update(null, "Некорректная расстановка фигур")
 
