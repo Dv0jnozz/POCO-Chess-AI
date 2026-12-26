@@ -53,4 +53,6 @@ TBD.
 - Low-confidence predictions and positions without exactly one king of each color are rejected.
 - A position is only logged as stable after three matching sampled frames.
 - The model is fetched during CI rather than committed to the repository. It adds roughly 35 MB to the APK and is licensed under PolyForm Noncommercial 1.0.0; this build is for permitted personal/noncommercial use only. Commercial distribution requires separate permission.
-- **Not complete yet:** reliable turn/player tracking, move-history state (castling/en-passant counters), legal-position validation, and automatic Stockfish dispatch/arrow display. A recognized piece map is not yet a complete FEN and is not sent to Stockfish.
+- Stable recognized positions are passed to a live game-state tracker. It identifies the mover from successive board changes, tracks side-to-move and common castling/en-passant/halfmove state, and dispatches a FEN to Stockfish only when the tracked turn matches the detected player color.
+- If capture starts in the middle of a game, the first screenshot alone cannot reveal whose turn it is or the earlier castling history; the app waits for a subsequent stable move before enabling automatic analysis and conservatively starts with no castling rights.
+- This is an initial implementation, not yet validated on the POCO X6 Pro or a range of Chess.com themes. Missed/ambiguous multi-square transitions are rejected rather than guessed. Legal-move validation and a visual arrow remain follow-up work.
