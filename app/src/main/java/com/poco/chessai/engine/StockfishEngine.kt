@@ -23,9 +23,9 @@ class StockfishEngine(private val binary: File) {
     private var searchActive = false
 
     @Synchronized
-    fun analyze(fen: String, moveTimeMs: Int = 500): EngineResult {
+    fun analyze(fen: String, moveTimeMs: Int = 50): EngineResult {
         require(fen.split(" ").size == 6) { "FEN должен содержать 6 полей" }
-        require(moveTimeMs in 100..10000) { "Некорректное время анализа" }
+        require(moveTimeMs in 10..10000) { "Некорректное время анализа" }
         ensureStarted()
         val writer = input ?: error("Stockfish не запущен")
         try {
