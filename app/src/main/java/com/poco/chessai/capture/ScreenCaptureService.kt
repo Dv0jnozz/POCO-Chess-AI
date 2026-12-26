@@ -135,6 +135,7 @@ class ScreenCaptureService : Service() {
         val plane = image.planes.firstOrNull() ?: return
         val width = image.width
         val height = image.height
+        Log.d(TAG, "Capture frame=${width}x${height}; target device profile=1220x2712")
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val buffer = plane.buffer
@@ -166,6 +167,9 @@ class ScreenCaptureService : Service() {
         } else fullBitmap
         try {
             val bounds = boardDetector.detect(analysisBitmap)
+            if (bounds != null) {
+                Log.i(TAG, "Board candidate: frame=${width}x${height}, analysis=${analysisBitmap.width}x${analysisBitmap.height}, rect=(${bounds.left},${bounds.top})-${bounds.right},${bounds.bottom}, square=${bounds.squareSize}, confidence=${bounds.confidence}")
+            }
             if (bounds != null &&
                 bounds.left >= 0 && bounds.top >= 0 &&
                 bounds.right <= analysisBitmap.width &&
@@ -223,8 +227,8 @@ class ScreenCaptureService : Service() {
                     boardBitmap.recycle()
                 }
             } else {
-                Log.d(TAG, "No confident 8x8 board geometry candidate in sampled frame")
-                publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Не удалось уверенно выделить доску на экране. Проверь, что она полностью видна.")
+                Log.d(TAG, "No confident board: capture=${width}x${height}, analysis=${analysisBitmap.width}x${analysisBitmap.height}, expected device profile=1220x2712")
+                publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Доска не найдена в кадре ${analysisBitmap.width}×${analysisBitmap.height}. Проверь, что доска целиком видна.")
             }
         } finally {
             if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
