@@ -18,11 +18,14 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import com.poco.chessai.vision.BoardGeometryDetector
 import com.poco.chessai.vision.ChessPieceRecognizer
+import com.poco.chessai.vision.LiveGameStateTracker
+import com.poco.chessai.overlay.OverlayService
 
 /**
  * Owns the user-approved screen capture session.
@@ -36,6 +39,7 @@ class ScreenCaptureService : Service() {
     private var visionHandler: Handler? = null
     private val boardDetector = BoardGeometryDetector()
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
+    private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
     private var stablePlacementFrames = 0
     @Volatile private var lastAnalysisAt = 0L
@@ -189,7 +193,19 @@ class ScreenCaptureService : Service() {
                             "Piece map candidate: confidence=${recognized.confidence}, minSquare=${recognized.minSquareConfidence}, playerColor=${recognized.playerColor}, stableFrames=$stablePlacementFrames, placement=${recognized.piecePlacement}"
                         )
                         if (stablePlacementFrames >= REQUIRED_STABLE_FRAMES) {
-                            Log.i(TAG, "Stable 64-square position recognized. Waiting for game-state/turn tracking before engine analysis.")
+                            val update = gameStateTracker.observe(recognized)
+                            Log.i(TAG, update.message)
+                            val fen = update.analysisFen
+                            if (fen != null) {
+                                if (Settings.canDrawOverlays(this)) {
+                                    startService(Intent(this, OverlayService::class.java).apply {
+                                        action = OverlayService.ACTION_ANALYZE
+                                        putExtra(OverlayService.EXTRA_FEN, fen)
+                                    })
+                                } else {
+                                    Log.w(TAG, "It's the user's turn, but overlay permission is missing; Stockfish result cannot be shown.")
+                                }
+                            }
                         }
                     }
                 } finally {
