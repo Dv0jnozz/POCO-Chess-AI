@@ -44,13 +44,27 @@ class LiveGameStateTracker {
         }
 
         val changed = (0 until 64).filter { old[it] != current[it] }
-        val sources = changed.filter { old[it] != '.' && current[it] == '.' }
+        val emptyingSquares = changed.filter { old[it] != '.' && current[it] == '.' }
+        val movingDestinations = changed.filter { current[it] != '.' && current[it] != old[it] }
+        val expectedMover = sideToMove
+        val sources = when {
+            expectedMover != null -> emptyingSquares.filter {
+                (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover
+            }
+            else -> {
+                val matching = emptyingSquares.filter { source ->
+                    movingDestinations.any { destination -> current[destination] == old[source] }
+                }
+                if (matching.isNotEmpty()) matching else emptyingSquares
+            }
+        }
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
         // One normal move changes at most two source/destination squares;
-        // castling changes four. More changes can mean a missed frame or
-        // animation, so do not guess the side to move.
+        // castling changes four. En-passant also empties the captured pawn's
+        // square, so source selection is constrained by side-to-move or by
+        // matching the moved piece at its destination.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
             previous = current
             sideToMove = null
