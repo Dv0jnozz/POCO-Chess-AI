@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import java.nio.FloatBuffer
+import android.util.Log
 import kotlin.math.exp
 
 /**
@@ -25,18 +26,39 @@ class ChessPieceRecognizer(context: Context) {
     private val environment = OrtEnvironment.getEnvironment()
     private val session: OrtSession by lazy {
         val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
-        environment.createSession(bytes)
+        Log.i(TAG, "Loading model: $MODEL_ASSET (\${bytes.size} bytes), ONNX Runtime=\${environment.version}")
+        OrtSession.SessionOptions().use { options ->
+            // Limit parallel allocations for this large vision model on mobile.
+            options.setIntraOpNumThreads(2)
+            options.setInterOpNumThreads(1)
+            environment.createSession(bytes, options)
+        }
     }
-    private val inputName: String by lazy { session.inputNames.iterator().next() }
+    private val inputName: String by lazy {
+        session.inputNames.singleOrNull()
+            ?: throw IllegalStateException("Ожидался один вход модели, получено: \${session.inputNames}")
+    }
 
     @Synchronized
     fun recognize(board: Bitmap): Result? {
+        require(board.width == board.height) {
+            "Для модели нужна квадратная доска, получено \${board.width}×\${board.height}"
+        }
         val input = preprocess(board)
         val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+        Log.d(TAG, "ONNX inference: input=\$inputName shape=\${shape.contentToString()} values=\${input.size}")
         OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), shape).use { tensor ->
             session.run(mapOf(inputName to tensor)).use { outputs ->
+                if (outputs.size() != 1) {
+                    throw IllegalStateException("Модель вернула \${outputs.size()} выходов вместо одного")
+                }
+                val raw = outputs[0].value
                 @Suppress("UNCHECKED_CAST")
-                val batch = outputs[0].value as Array<Array<FloatArray>>
+                val batch = raw as? Array<Array<FloatArray>>
+                    ?: throw IllegalStateException("Неожиданный формат выхода ONNX: \${raw?.javaClass?.name}")
+                if (batch.size != 1 || batch[0].size != 64) {
+                    throw IllegalStateException("Неожиданный размер выхода ONNX: batch=\${batch.size}, squares=\${batch.firstOrNull()?.size}")
+                }
                 return decode(batch[0])
             }
         }
@@ -140,6 +162,7 @@ class ChessPieceRecognizer(context: Context) {
     }
 
     companion object {
+        private const val TAG = "ChessAI_ONNX"
         private const val MODEL_ASSET = "models/chessq-lite-v4-int8.onnx"
         private const val INPUT_SIZE = 644
         private const val PIECES = ".PNBRQKpnbrqk"
