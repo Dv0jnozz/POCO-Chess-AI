@@ -143,8 +143,8 @@ class ChessPieceRecognizer(context: Context) {
         private const val MODEL_ASSET = "models/chessq-lite-v4-int8.onnx"
         private const val INPUT_SIZE = 644
         private const val PIECES = ".PNBRQKpnbrqk"
-        private const val MIN_MEAN_CONFIDENCE = 0.62f
-        private const val MIN_SQUARE_CONFIDENCE = 0.28f
+        private const val MIN_MEAN_CONFIDENCE = 0.52f
+        private const val MIN_SQUARE_CONFIDENCE = 0.10f
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
     }
