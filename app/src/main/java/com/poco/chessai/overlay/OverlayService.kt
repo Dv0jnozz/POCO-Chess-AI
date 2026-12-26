@@ -20,11 +20,9 @@ class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var panel: View? = null
     private var body: LinearLayout? = null
-    private var statusView: TextView? = null
     private var moveView: TextView? = null
-    private var evalView: TextView? = null
-    private var depthView: TextView? = null
-    private var detailView: TextView? = null
+    private var whiteButton: TextView? = null
+    private var blackButton: TextView? = null
     private var collapsed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -33,10 +31,7 @@ class OverlayService : Service() {
         if (intent?.action == ACTION_STOP) { removePanel(); stopSelf(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (panel == null) showPanel()
-        if (intent?.action == ACTION_STATUS) {
-            statusView?.text = intent.getStringExtra(EXTRA_STATUS).orEmpty()
-            detailView?.text = intent.getStringExtra(EXTRA_DETAIL).orEmpty()
-        }
+        // The compact overlay intentionally shows only side selection and best move.
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
             analyze(fen)
@@ -62,35 +57,36 @@ class OverlayService : Service() {
         val cyan = Color.rgb(126, 194, 210)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.rgb(22, 31, 47), 18)
-            setPadding(dp(12), dp(9), dp(12), dp(10)); elevation = dp(12).toFloat()
+            background = rounded(Color.rgb(22, 31, 47), 16)
+            setPadding(dp(9), dp(6), dp(9), dp(7)); elevation = dp(12).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = label("♞  POCO CHESS AI", 13f, cyan, true)
+        val title = label("♞ POCO CHESS", 11f, cyan, true)
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val fold = label("—", 21f, white, true).apply {
-            setPadding(dp(8), 0, dp(8), 0)
-            setOnClickListener { collapsed = !collapsed; body?.visibility = if (collapsed) View.GONE else View.VISIBLE; text = if (collapsed) "+" else "—" }
+        val fold = label("−", 18f, white, true).apply {
+            setPadding(dp(6), 0, dp(6), 0)
+            setOnClickListener { collapsed = !collapsed; body?.visibility = if (collapsed) View.GONE else View.VISIBLE; text = if (collapsed) "+" else "−" }
         }
         header.addView(fold)
-        val close = label("×", 21f, white, true).apply { setOnClickListener { stopSelf() } }
-        header.addView(close)
+        header.addView(label("×", 18f, white, true).apply { setOnClickListener { stopSelf() } })
         root.addView(header)
-        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(7), 0, 0) }
-        statusView = label("АВТОАНАЛИЗ • ОЖИДАНИЕ ПОЗИЦИИ", 10f, cyan, true)
-        moveView = label("—  →  —", 22f, white, true)
-        evalView = label("Оценка: —", 12f, white)
-        depthView = label("Глубина: —", 12f, white)
-        detailView = label("Ожидаю устойчивую распознанную позицию и очередь твоего хода.", 10f, muted)
-        body?.apply {
-            addView(statusView); addView(label("ЛУЧШИЙ ХОД", 10f, muted)); addView(moveView)
-            addView(evalView); addView(depthView); addView(detailView)
-        }
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, 0) }
+        body?.addView(label("МОЯ СТОРОНА", 9f, muted, true))
+        val sideRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        whiteButton = sideChoice("♔ Белые", 'w')
+        blackButton = sideChoice("♚ Чёрные", 'b')
+        sideRow.addView(whiteButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(3) })
+        sideRow.addView(blackButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(3) })
+        body?.addView(sideRow)
+        body?.addView(label("ЛУЧШИЙ ХОД", 9f, muted, true).apply { setPadding(0, dp(5), 0, 0) })
+        moveView = label("—  →  —", 19f, white, true).apply { setPadding(0, 0, 0, 0) }
+        body?.addView(moveView)
         root.addView(body)
-        val lp = WindowManager.LayoutParams(dp(240), WindowManager.LayoutParams.WRAP_CONTENT,
+        refreshSideButtons()
+        val lp = WindowManager.LayoutParams(dp(190), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = dp(12); y = dp(110) }
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = dp(8); y = dp(90) }
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
         title.setOnTouchListener { _, event ->
             when (event.action) {
@@ -103,25 +99,40 @@ class OverlayService : Service() {
         windowManager?.addView(root, lp)
     }
 
+    private fun sideChoice(value: String, color: Char) = TextView(this).apply {
+        text = value; textSize = 10f; gravity = Gravity.CENTER
+        setTypeface(typeface, Typeface.BOLD)
+        setOnClickListener {
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString(KEY_PLAYER_COLOR, color.toString()).apply()
+            refreshSideButtons()
+        }
+    }
+
+    private fun refreshSideButtons() {
+        val selected = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_PLAYER_COLOR, "w")
+        val active = Color.rgb(111, 190, 210)
+        val inactive = Color.rgb(43, 57, 77)
+        whiteButton?.apply {
+            background = rounded(if (selected == "w") active else inactive, 8)
+            setTextColor(if (selected == "w") Color.rgb(8, 24, 35) else Color.rgb(238, 243, 250))
+        }
+        blackButton?.apply {
+            background = rounded(if (selected == "b") active else inactive, 8)
+            setTextColor(if (selected == "b") Color.rgb(8, 24, 35) else Color.rgb(238, 243, 250))
+        }
+    }
+
     private fun analyze(fen: String) {
-        statusView?.text = "STOCKFISH • ПОЗИЦИЯ С ЭКРАНА"
         moveView?.text = "…"
-        detailView?.text = "Вычисление позиции"
         Thread {
             try {
                 val result = StockfishEngine(java.io.File(applicationInfo.nativeLibraryDir, "libstockfish.so")).analyze(fen)
                 runOnMain {
-                    statusView?.text = "STOCKFISH • ГОТОВО"
                     moveView?.text = result.bestMove
-                    evalView?.text = "Оценка: ${result.evaluation}"
-                    depthView?.text = "Глубина: ${result.depth} ply"
-                    detailView?.text = "Автоматически распознанная позиция; ход твоей стороны"
                 }
             } catch (error: Exception) {
                 runOnMain {
-                    statusView?.text = "АНАЛИЗ НЕ УДАЛСЯ"
                     moveView?.text = "—"
-                    detailView?.text = error.message ?: "Неизвестная ошибка"
                 }
             }
         }.start()
@@ -133,7 +144,7 @@ class OverlayService : Service() {
 
     private fun removePanel() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
-        panel = null; body = null; statusView = null; moveView = null; evalView = null; depthView = null; detailView = null
+        panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
     }
     override fun onDestroy() { removePanel(); super.onDestroy() }
 
@@ -144,5 +155,7 @@ class OverlayService : Service() {
         const val EXTRA_STATUS = "status"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"
+        private const val PREFERENCES = "poco_chess_settings"
+        private const val KEY_PLAYER_COLOR = "player_color"
     }
 }
