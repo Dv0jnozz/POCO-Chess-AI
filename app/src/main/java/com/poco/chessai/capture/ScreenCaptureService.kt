@@ -38,6 +38,11 @@ class ScreenCaptureService : Service() {
     private var visionThread: HandlerThread? = null
     private var visionHandler: Handler? = null
     private val boardDetector = BoardGeometryDetector()
+    // Board geometry is effectively fixed during a game; avoid the expensive full-frame search on every capture.
+    @Volatile private var cachedBoardBounds: BoardGeometryDetector.BoardBounds? = null
+    private var previousBoardFingerprint: IntArray? = null
+    private var pendingBoardFingerprint: IntArray? = null
+    private var pendingStableFrames = 0
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
     private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
@@ -175,7 +180,7 @@ class ScreenCaptureService : Service() {
             )
         } else fullBitmap
         try {
-            val bounds = boardDetector.detect(analysisBitmap)
+            val bounds = cachedBoardBounds ?: boardDetector.detect(analysisBitmap)?.also { cachedBoardBounds = it }
             if (bounds != null) {
                 Log.i(TAG, "Board candidate: frame=${width}x${height}, analysis=${analysisBitmap.width}x${analysisBitmap.height}, rect=(${bounds.left},${bounds.top})-${bounds.right},${bounds.bottom}, square=${bounds.squareSize}, confidence=${bounds.confidence}")
             }
@@ -192,42 +197,50 @@ class ScreenCaptureService : Service() {
                     bounds.squareSize * 8
                 )
                 try {
-                    val recognized = pieceRecognizer.recognize(boardBitmap)
-                    if (recognized == null) {
-                        lastPiecePlacement = null
-                        stablePlacementFrames = 0
-                        Log.d(TAG, "Board found, but piece recognition confidence or king validation was insufficient")
-                        publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Проверяю следующий кадр.")
+                    // Compare a tiny board fingerprint first. Require two identical changed frames,
+                    // then run the expensive neural model once for that stable position.
+                    val fingerprint = boardFingerprint(boardBitmap)
+                    val previous = previousBoardFingerprint
+                    if (previous != null && fingerprint.contentEquals(previous)) {
+                        pendingBoardFingerprint = null
+                        pendingStableFrames = 0
                     } else {
-                        if (recognized.piecePlacement == lastPiecePlacement) {
-                            stablePlacementFrames++
+                        val pending = pendingBoardFingerprint
+                        if (pending != null && fingerprint.contentEquals(pending)) {
+                            pendingStableFrames++
                         } else {
-                            lastPiecePlacement = recognized.piecePlacement
-                            stablePlacementFrames = 1
+                            pendingBoardFingerprint = fingerprint
+                            pendingStableFrames = 1
                         }
-                        Log.i(
-                            TAG,
-                            "Piece map candidate: confidence=${recognized.confidence}, minSquare=${recognized.minSquareConfidence}, playerColor=${recognized.playerColor}, stableFrames=$stablePlacementFrames, placement=${recognized.piecePlacement}"
-                        )
-                        if (stablePlacementFrames >= REQUIRED_STABLE_FRAMES) {
-                            val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
-                                .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
-                            gameStateTracker.setPlayerColor(selectedColor)
-                            val update = gameStateTracker.observe(recognized)
-                            Log.i(TAG, update.message)
-                            publishOverlayStatus(
-                                if (update.analysisFen != null) "ПОЗИЦИЯ РАСПОЗНАНА" else "ПОЗИЦИЯ ОТСЛЕЖИВАЕТСЯ",
-                                update.message
-                            )
-                            val fen = update.analysisFen
-                            if (fen != null) {
-                                if (Settings.canDrawOverlays(this)) {
+                        if (pendingStableFrames >= 2) {
+                            previousBoardFingerprint = fingerprint
+                            pendingBoardFingerprint = null
+                            pendingStableFrames = 0
+                            val recognized = pieceRecognizer.recognize(boardBitmap)
+                            if (recognized == null) {
+                                lastPiecePlacement = null
+                                stablePlacementFrames = 0
+                                Log.d(TAG, "Board found, but piece recognition was rejected")
+                                publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Проверяю следующий кадр.")
+                            } else {
+                                lastPiecePlacement = recognized.piecePlacement
+                                stablePlacementFrames = 1
+                                Log.i(TAG, "Recognized changed board: confidence=${recognized.confidence}, playerColor=${recognized.playerColor}, placement=${recognized.piecePlacement}")
+                                val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
+                                    .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
+                                gameStateTracker.setPlayerColor(selectedColor)
+                                val update = gameStateTracker.observe(recognized)
+                                Log.i(TAG, update.message)
+                                publishOverlayStatus(
+                                    if (update.analysisFen != null) "ПОЗИЦИЯ РАСПОЗНАНА" else "ПОЗИЦИЯ ОТСЛЕЖИВАЕТСЯ",
+                                    update.message
+                                )
+                                val fen = update.analysisFen
+                                if (fen != null && Settings.canDrawOverlays(this)) {
                                     startService(Intent(this, OverlayService::class.java).apply {
                                         action = OverlayService.ACTION_ANALYZE
                                         putExtra(OverlayService.EXTRA_FEN, fen)
                                     })
-                                } else {
-                                    Log.w(TAG, "It's the user's turn, but overlay permission is missing; Stockfish result cannot be shown.")
                                 }
                             }
                         }
@@ -243,6 +256,23 @@ class ScreenCaptureService : Service() {
             if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
             fullBitmap.recycle()
         }
+    }
+
+
+    private fun boardFingerprint(bitmap: Bitmap): IntArray {
+        val samples = IntArray(24 * 24)
+        for (y in 0 until 24) {
+            val py = ((y + 0.5f) * bitmap.height / 24f).toInt().coerceIn(0, bitmap.height - 1)
+            for (x in 0 until 24) {
+                val px = ((x + 0.5f) * bitmap.width / 24f).toInt().coerceIn(0, bitmap.width - 1)
+                val pixel = bitmap.getPixel(px, py)
+                val red = pixel ushr 16 and 0xff
+                val green = pixel ushr 8 and 0xff
+                val blue = pixel and 0xff
+                samples[y * 24 + x] = (red * 3 + green * 6 + blue) / 10
+            }
+        }
+        return samples
     }
 
     private fun publishOverlayStatus(status: String, detail: String) {
@@ -293,9 +323,8 @@ class ScreenCaptureService : Service() {
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 41
         private const val TAG = "ChessAIVision"
-        private const val ANALYSIS_INTERVAL_MS = 900L
+        private const val ANALYSIS_INTERVAL_MS = 250L
         private const val MAX_ANALYSIS_WIDTH = 420
-        private const val REQUIRED_STABLE_FRAMES = 3
     }
 
     private object ActivityResultCode {
