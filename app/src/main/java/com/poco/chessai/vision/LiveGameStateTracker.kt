@@ -81,7 +81,8 @@ class LiveGameStateTracker {
             return Update(null, "Пропущен переход позиции: повторная синхронизация")
         }
 
-        val capture = changed.any { old[it] != '.' && current[it] != '.' }
+        val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
+            emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
         val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
         updateCastlingRights(old, current)
         enPassant = findEnPassantTarget(old, current, sources)
