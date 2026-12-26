@@ -23,7 +23,7 @@ class ChessPieceRecognizer(context: Context) {
         val playerColor: Char?,
     )
 
-    private val environment = OrtEnvironment.getEnvironment()
+    @Volatile var lastFailureReason: String = "Ожидаю первый кадр"\n        private set\n\n    private val environment = OrtEnvironment.getEnvironment()
     private val session: OrtSession by lazy {
         val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
         Log.i(TAG, "Loading model: $MODEL_ASSET (${bytes.size} bytes), ONNX Runtime=${environment.version}")
@@ -68,7 +68,7 @@ class ChessPieceRecognizer(context: Context) {
                         throw IllegalStateException("Неожиданный размер выхода ONNX: batch=${batch.size}, squares=${batch.firstOrNull()?.size}")
                     }
                     stage = "распознавание 64 клеток"
-                    return decode(batch[0])
+                    val result = decode(batch[0])\n                    lastFailureReason = if (result == null) lastFailureReason else "Позиция распознана"\n                    return result
                 }
             }
         } catch (error: Exception) {
@@ -99,7 +99,7 @@ class ChessPieceRecognizer(context: Context) {
     }
 
     private fun decode(logits: Array<FloatArray>): Result? {
-        if (logits.size != 64 || logits.any { it.size != PIECES.length }) return null
+        if (logits.size != 64 || logits.any { it.size != PIECES.length }) {\n            lastFailureReason = "Неверный размер выхода модели"\n            Log.w(TAG, lastFailureReason)\n            return null\n        }
         val symbols = CharArray(64)
         val scores = FloatArray(64)
         for (square in 0 until 64) {
@@ -129,11 +129,11 @@ class ChessPieceRecognizer(context: Context) {
 
         val whiteKings = symbols.count { it == 'K' }
         val blackKings = symbols.count { it == 'k' }
-        if (whiteKings != 1 || blackKings != 1) return null
+        if (whiteKings != 1 || blackKings != 1) {\n            lastFailureReason = "Короли: белых $whiteKings, чёрных $blackKings"\n            Log.w(TAG, "$lastFailureReason; placement=${symbols.concatToString()}")\n            return null\n        }
 
         val mean = scores.average().toFloat()
         val minimum = scores.minOrNull() ?: 0f
-        if (mean < MIN_MEAN_CONFIDENCE || minimum < MIN_SQUARE_CONFIDENCE) return null
+        if (mean < MIN_MEAN_CONFIDENCE || minimum < MIN_SQUARE_CONFIDENCE) {\n            lastFailureReason = "Низкая уверенность: средняя ${\"%.2f\".format(mean)}, минимум ${\"%.2f\".format(minimum)}"\n            Log.w(TAG, lastFailureReason)\n            return null\n        }
 
         val placement = buildString {
             for (rank in 0 until 8) {
