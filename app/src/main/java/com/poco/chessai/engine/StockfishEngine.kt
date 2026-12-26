@@ -1,70 +1,141 @@
 package com.poco.chessai.engine
 
-import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
+import java.io.BufferedReader
 import java.io.OutputStreamWriter
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 data class EngineResult(val bestMove: String, val evaluation: String, val depth: Int)
 
+/**
+ * Keeps one UCI process alive for the lifetime of the service.
+ * Hash and UCI initialization are retained between positions.
+ */
 class StockfishEngine(private val binary: File) {
+    private var process: Process? = null
+    private var input: BufferedWriter? = null
+    private var lines = LinkedBlockingQueue<String>()
+    private var readerThread: Thread? = null
+    private var configured = false
+
+    @Synchronized
     fun analyze(fen: String, moveTimeMs: Int = 350): EngineResult {
         require(fen.split(" ").size == 6) { "FEN должен содержать 6 полей" }
-        require(binary.exists()) { "Движок Stockfish не найден в APK" }
-        binary.setExecutable(true, true)
-        val process = ProcessBuilder(binary.absolutePath).redirectErrorStream(true).start()
-        val input = BufferedWriter(OutputStreamWriter(process.outputStream))
-        val output = BufferedReader(InputStreamReader(process.inputStream))
-        fun send(command: String) {
-            input.write(command)
-            input.newLine()
-            input.flush()
-        }
-        fun waitFor(token: String, timeoutMs: Long = 10000): String {
-            val end = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < end) {
-                if (!output.ready()) {
-                    Thread.sleep(15)
-                    continue
-                }
-                val line = output.readLine() ?: break
-                if (line.contains(token)) return line
-            }
-            error("Stockfish не ответил: $token")
-        }
-        return try {
-            send("uci")
-            waitFor("uciok")
-            send("isready")
-            waitFor("readyok")
-            send("setoption name Threads value 2")
-            send("setoption name Hash value 32")
-            send("position fen $fen")
-            send("go movetime $moveTimeMs")
+        require(moveTimeMs in 100..10000) { "Некорректное время анализа" }
+        ensureStarted()
+        val writer = input ?: error("Stockfish не запущен")
+        try {
+            // If an older search was interrupted, finish stopping it before
+            // issuing a new position to the same UCI process.
+            writer.write("stop"); writer.newLine(); writer.flush()
+            drainUntilBestMove(1500L, allowMissing = true)
+
+            writer.write("position fen $fen"); writer.newLine()
+            writer.write("go movetime $moveTimeMs"); writer.newLine()
+            writer.flush()
+
             var depth = 0
             var evaluation = "—"
-            var bestMove: String? = null
-            val end = System.currentTimeMillis() + moveTimeMs + 15000L
-            while (System.currentTimeMillis() < end) {
-                val line = output.readLine() ?: break
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(moveTimeMs + 5000L)
+            while (System.nanoTime() < deadline) {
+                val line = lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 if (line.startsWith("info ")) {
-                    Regex("""\bdepth (\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { depth = it }
-                    val cp = Regex("""\bscore cp (-?\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
-                    val mate = Regex("""\bscore mate (-?\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                    Regex("""\\bdepth (\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { depth = it }
+                    val cp = Regex("""\\bscore cp (-?\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                    val mate = Regex("""\\bscore mate (-?\\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
                     if (cp != null) evaluation = "%.2f".format(java.util.Locale.US, cp / 100.0)
                     if (mate != null) evaluation = "M$mate"
                 }
                 if (line.startsWith("bestmove ")) {
-                    bestMove = line.split(" ").getOrNull(1)
-                    break
+                    val move = line.split(" ").getOrNull(1)
+                    if (!move.isNullOrBlank() && move != "(none)") return EngineResult(move, evaluation, depth)
+                    error("Stockfish не нашёл допустимый ход")
                 }
             }
-            EngineResult(bestMove ?: error("Stockfish не вернул лучший ход"), evaluation, depth)
-        } finally {
-            runCatching { send("quit") }
-            process.destroy()
-            if (process.isAlive) process.destroyForcibly()
+            restart()
+            error("Тайм-аут анализа Stockfish")
+        } catch (interrupted: InterruptedException) {
+            // Stop the active search before allowing the next queued request.
+            runCatching { writer.write("stop"); writer.newLine(); writer.flush() }
+            runCatching { drainUntilBestMove(2500L, allowMissing = true) }
+            Thread.currentThread().interrupt()
+            throw interrupted
+        } catch (failure: Exception) {
+            if (process?.isAlive != true) restart()
+            throw failure
         }
+    }
+
+    private fun ensureStarted() {
+        if (process?.isAlive == true && configured) return
+        restart()
+        require(binary.exists()) { "Движок Stockfish не найден в APK" }
+        binary.setExecutable(true, true)
+        val p = ProcessBuilder(binary.absolutePath).redirectErrorStream(true).start()
+        process = p
+        input = BufferedWriter(OutputStreamWriter(p.outputStream))
+        lines = LinkedBlockingQueue()
+        val reader = BufferedReader(InputStreamReader(p.inputStream))
+        readerThread = Thread({
+            try {
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    lines.offer(line)
+                }
+            } catch (_: Exception) { }
+        }, "StockfishOutput").apply { isDaemon = true; start() }
+        send("uci")
+        waitForToken("uciok", 10000)
+        send("setoption name Threads value 2")
+        send("setoption name Hash value 32")
+        send("isready")
+        waitForToken("readyok", 10000)
+        configured = true
+    }
+
+    private fun send(command: String) {
+        val writer = input ?: error("Stockfish stdin недоступен")
+        writer.write(command); writer.newLine(); writer.flush()
+    }
+
+    private fun waitForToken(token: String, timeoutMs: Long) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
+            val line = lines.poll(200, TimeUnit.MILLISECONDS) ?: continue
+            if (line.contains(token)) return
+        }
+        restart()
+        error("Stockfish не ответил: $token")
+    }
+
+    private fun drainUntilBestMove(timeoutMs: Long, allowMissing: Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
+            val line = lines.poll(100, TimeUnit.MILLISECONDS) ?: continue
+            if (line.startsWith("bestmove ")) return
+        }
+        if (!allowMissing) error("Stockfish не завершил поиск")
+    }
+
+    @Synchronized
+    fun close() {
+        runCatching { send("quit") }
+        restart()
+    }
+
+    private fun restart() {
+        runCatching { input?.close() }
+        process?.let { p ->
+            runCatching { p.destroy() }
+            if (p.isAlive) runCatching { p.destroyForcibly() }
+        }
+        process = null
+        input = null
+        configured = false
+        readerThread = null
+        lines = LinkedBlockingQueue()
     }
 }
