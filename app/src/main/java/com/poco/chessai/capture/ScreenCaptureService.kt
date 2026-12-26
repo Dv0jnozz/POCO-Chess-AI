@@ -68,7 +68,7 @@ class ScreenCaptureService : Service() {
 
         createNotificationChannel()
         val notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("POCO Chess AI")
+            .setContentTitle("Chess AI")
             .setContentText("Screen capture is active")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
@@ -120,7 +120,7 @@ class ScreenCaptureService : Service() {
             }
         }, visionHandler)
         virtualDisplay = projection?.createVirtualDisplay(
-            "POCOChessAIScreen",
+            "ChessAIScreen",
             metrics.widthPixels,
             metrics.heightPixels,
             metrics.densityDpi,
@@ -279,7 +279,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 41
-        private const val TAG = "POCOChessVision"
+        private const val TAG = "ChessAIVision"
         private const val ANALYSIS_INTERVAL_MS = 900L
         private const val MAX_ANALYSIS_WIDTH = 420
         private const val REQUIRED_STABLE_FRAMES = 3
