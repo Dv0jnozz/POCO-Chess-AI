@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -57,16 +58,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(28), dp(28), dp(28), dp(36))
         }
-        val icon = TextView(this).apply {
-            text = "♞"
-            gravity = Gravity.CENTER
-            textSize = 62f
-            setTextColor(Color.rgb(17, 36, 48))
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.chessai_avatar)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(accent)
-                setStroke(dp(2), Color.argb(150, 255, 255, 255))
+                setStroke(dp(3), accent)
             }
+            clipToOutline = true
             elevation = dp(12).toFloat()
         }
         content.addView(icon, LinearLayout.LayoutParams(dp(116), dp(116)).apply { bottomMargin = dp(28) })
