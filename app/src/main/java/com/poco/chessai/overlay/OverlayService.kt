@@ -44,6 +44,13 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { removePanel(); stopSelf(); return START_NOT_STICKY }
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        if (intent?.action == ACTION_OPEN) {
+            preferences.edit().putBoolean(KEY_PANEL_DISMISSED, false).apply()
+        } else if (preferences.getBoolean(KEY_PANEL_DISMISSED, false)) {
+            if (intent?.action == ACTION_CLEAR_ARROW) arrowView?.visibility = View.GONE
+            return START_STICKY
+        }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (panel == null) showPanel()
         if (intent?.action == ACTION_STATUS) {
@@ -63,8 +70,8 @@ class OverlayService : Service() {
             }
         }
         if (intent?.action == ACTION_CLEAR_ARROW) {
-            clearMoveArrow()
-            moveView?.text = "Жду изменения позиции…"
+            // Clearing a stale arrow must never cancel an active Stockfish search.
+            arrowView?.visibility = View.GONE
         }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
@@ -111,7 +118,7 @@ class OverlayService : Service() {
             setOnClickListener { collapsed = !collapsed; body?.visibility = if (collapsed) View.GONE else View.VISIBLE; text = if (collapsed) "+" else "−" }
         }
         header.addView(fold)
-        header.addView(label("×", 18f, ink, true).apply { setOnClickListener { stopSelf() } })
+        header.addView(label("×", 18f, ink, true).apply { setOnClickListener { dismissPanel() } })
         root.addView(header)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, 0) }
         body?.addView(label("МОЯ СТОРОНА", 9f, muted, true))
@@ -213,15 +220,6 @@ class OverlayService : Service() {
         }, "StockfishAnalysis")
         synchronized(analysisLock) { analysisThread = worker }
         worker.start()
-    }
-
-    private fun clearMoveArrow() {
-        arrowView?.visibility = View.GONE
-        synchronized(analysisLock) {
-            analysisGeneration++
-            analysisThread?.interrupt()
-            analysisThread = null
-        }
     }
 
     private fun showMoveArrow(move: String) {
@@ -332,6 +330,12 @@ class OverlayService : Service() {
         android.os.Handler(mainLooper).post(action)
     }
 
+    private fun dismissPanel() {
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .edit().putBoolean(KEY_PANEL_DISMISSED, true).apply()
+        removePanel()
+    }
+
     private fun removePanel() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
         panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
@@ -347,6 +351,7 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
+        const val ACTION_OPEN = "com.poco.chessai.overlay.OPEN"
         const val ACTION_ANALYZE = "com.poco.chessai.overlay.ANALYZE"
         const val ACTION_STATUS = "com.poco.chessai.overlay.STATUS"
         const val ACTION_CLEAR_ARROW = "com.poco.chessai.overlay.CLEAR_ARROW"
@@ -359,5 +364,6 @@ class OverlayService : Service() {
         const val EXTRA_BOARD_FLIPPED = "board_flipped"
         private const val PREFERENCES = "poco_chess_settings"
         private const val KEY_PLAYER_COLOR = "player_color"
+        private const val KEY_PANEL_DISMISSED = "overlay_panel_dismissed"
     }
 }

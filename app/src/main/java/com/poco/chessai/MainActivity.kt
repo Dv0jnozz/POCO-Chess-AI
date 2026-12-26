@@ -143,7 +143,7 @@ class MainActivity : Activity() {
 
     private fun enableOverlay() {
         if (Settings.canDrawOverlays(this)) {
-            startService(Intent(this, OverlayService::class.java))
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_OPEN))
             status.text = "✓ Плавающая панель разрешена и включена."
         } else {
             showOverlayAfterPermission = true

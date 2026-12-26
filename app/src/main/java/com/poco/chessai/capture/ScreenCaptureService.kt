@@ -43,6 +43,8 @@ class ScreenCaptureService : Service() {
     private var previousBoardFingerprint: IntArray? = null
     private var pendingBoardFingerprint: IntArray? = null
     private var pendingStableFrames = 0
+    private var lastFailedFingerprint: IntArray? = null
+    private var lastRecognitionAttemptAt = 0L
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
     private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
@@ -213,23 +215,31 @@ class ScreenCaptureService : Service() {
                             pendingStableFrames = 1
                         }
                         if (pendingStableFrames >= 2) {
-                            // A stable board change means the previous suggested move is stale.
-                            if (Settings.canDrawOverlays(this)) {
-                                startService(Intent(this, OverlayService::class.java).apply {
-                                    action = OverlayService.ACTION_CLEAR_ARROW
-                                })
-                            }
-                            previousBoardFingerprint = fingerprint
-                            pendingBoardFingerprint = null
-                            pendingStableFrames = 0
-                            val recognized = pieceRecognizer.recognize(boardBitmap)
-                            if (recognized == null) {
-                                lastPiecePlacement = null
-                                stablePlacementFrames = 0
-                                Log.d(TAG, "Board found, but piece recognition was rejected")
-                                publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Проверяю следующий кадр.")
-                            } else {
-                                lastPiecePlacement = recognized.piecePlacement
+                            val now = SystemClock.elapsedRealtime()
+                            val sameFailedFrame = lastFailedFingerprint?.contentEquals(fingerprint) == true
+                            if (!sameFailedFrame || now - lastRecognitionAttemptAt >= RECOGNITION_RETRY_INTERVAL_MS) {
+                                lastRecognitionAttemptAt = now
+                                pendingBoardFingerprint = null
+                                pendingStableFrames = 0
+                                val recognized = pieceRecognizer.recognize(boardBitmap)
+                                if (recognized == null) {
+                                    // Invalid crops are not committed as processed positions.
+                                    // Retry at a bounded rate and reacquire the board geometry.
+                                    lastFailedFingerprint = fingerprint
+                                    cachedBoardBounds = null
+                                    lastPiecePlacement = null
+                                    stablePlacementFrames = 0
+                                    Log.w(TAG, "Recognition rejected; retrying with fresh geometry: ${pieceRecognizer.lastFailureReason}")
+                                    publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Повторяю попытку.")
+                                } else {
+                                    previousBoardFingerprint = fingerprint
+                                    lastFailedFingerprint = null
+                                    if (Settings.canDrawOverlays(this)) {
+                                        startService(Intent(this, OverlayService::class.java).apply {
+                                            action = OverlayService.ACTION_CLEAR_ARROW
+                                        })
+                                    }
+                                    lastPiecePlacement = recognized.piecePlacement;
                                 stablePlacementFrames = 1
                                 Log.i(TAG, "Recognized changed board: confidence=${recognized.confidence}, playerColor=${recognized.playerColor}, placement=${recognized.piecePlacement}")
                                 val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
@@ -252,6 +262,7 @@ class ScreenCaptureService : Service() {
                                         putExtra(OverlayService.EXTRA_BOARD_FLIPPED, (recognized.playerColor ?: selectedColor) == 'b')
                                     })
                                 }
+                            }
                             }
                         }
                     }
@@ -334,6 +345,7 @@ class ScreenCaptureService : Service() {
         private const val NOTIFICATION_ID = 41
         private const val TAG = "ChessAIVision"
         private const val ANALYSIS_INTERVAL_MS = 250L
+        private const val RECOGNITION_RETRY_INTERVAL_MS = 1_500L
         private const val MAX_ANALYSIS_WIDTH = 420
     }
 
