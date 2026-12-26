@@ -197,6 +197,9 @@ class ScreenCaptureService : Service() {
                             "Piece map candidate: confidence=${recognized.confidence}, minSquare=${recognized.minSquareConfidence}, playerColor=${recognized.playerColor}, stableFrames=$stablePlacementFrames, placement=${recognized.piecePlacement}"
                         )
                         if (stablePlacementFrames >= REQUIRED_STABLE_FRAMES) {
+                            val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
+                                .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
+                            gameStateTracker.setPlayerColor(selectedColor)
                             val update = gameStateTracker.observe(recognized)
                             Log.i(TAG, update.message)
                             publishOverlayStatus(
