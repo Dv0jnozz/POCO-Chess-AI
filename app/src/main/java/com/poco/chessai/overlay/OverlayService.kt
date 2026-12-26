@@ -2,6 +2,8 @@ package com.poco.chessai.overlay
 
 import android.app.Service
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -24,6 +26,7 @@ class OverlayService : Service() {
     private var whiteButton: TextView? = null
     private var blackButton: TextView? = null
     private var collapsed = false
+    private val clickTone by lazy { ToneGenerator(AudioManager.STREAM_SYSTEM, 40) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,7 +64,7 @@ class OverlayService : Service() {
             setPadding(dp(9), dp(6), dp(9), dp(7)); elevation = dp(12).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = label("♞ POCO CHESS", 11f, cyan, true)
+        val title = label("♞ CHESS AI", 11f, cyan, true)
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         val fold = label("−", 18f, white, true).apply {
             setPadding(dp(6), 0, dp(6), 0)
@@ -105,6 +108,8 @@ class OverlayService : Service() {
         text = value; textSize = 10f; gravity = Gravity.CENTER
         setTypeface(typeface, Typeface.BOLD)
         setOnClickListener {
+            clickTone.startTone(ToneGenerator.TONE_PROP_BEEP2, 55)
+            animate().scaleX(0.94f).scaleY(0.94f).setDuration(55).withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(100).start() }.start()
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString(KEY_PLAYER_COLOR, color.toString()).apply()
             refreshSideButtons()
         }
@@ -148,7 +153,7 @@ class OverlayService : Service() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
         panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
     }
-    override fun onDestroy() { removePanel(); super.onDestroy() }
+    override fun onDestroy() { removePanel(); clickTone.release(); super.onDestroy() }
 
     companion object {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
