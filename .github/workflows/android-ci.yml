@@ -55,6 +55,16 @@ jobs:
           file app/src/main/jniLibs/arm64-v8a/libstockfish.so
           ls -lh app/src/main/jniLibs/arm64-v8a/libstockfish.so
 
+      - name: Download ChessQ Lite V4 on-device recognition model
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/models
+          curl --fail --location --retry 3 \
+            https://huggingface.co/joelseytre/chessq-lite/resolve/253a517/cq-vit-s-644-v4-seed2-onnx-int8-r1.onnx \
+            --output app/src/main/assets/models/chessq-lite-v4-int8.onnx
+          test "$(stat -c%s app/src/main/assets/models/chessq-lite-v4-int8.onnx)" -gt 1000000
+          ls -lh app/src/main/assets/models/chessq-lite-v4-int8.onnx
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
