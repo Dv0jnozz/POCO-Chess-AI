@@ -21,6 +21,12 @@ class LiveGameStateTracker {
     private var lastAnalyzedFen: String? = null
 
     @Synchronized
+    fun setPlayerColor(color: Char) {
+        require(color == 'w' || color == 'b')
+        playerColor = color
+    }
+
+    @Synchronized
     fun observe(recognition: ChessPieceRecognizer.Result): Update {
         if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
