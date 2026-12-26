@@ -34,7 +34,19 @@ class OverlayService : Service() {
         if (intent?.action == ACTION_STOP) { removePanel(); stopSelf(); return START_NOT_STICKY }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (panel == null) showPanel()
-        // The compact overlay intentionally shows only side selection and best move.
+        if (intent?.action == ACTION_STATUS) {
+            val status = intent.getStringExtra(EXTRA_STATUS).orEmpty()
+            val detail = intent.getStringExtra(EXTRA_DETAIL).orEmpty()
+            moveView?.text = when {
+                status.contains("ПОИСК") -> "Ищу доску…"
+                status.contains("РАСПОЗНАВАНИЕ") -> "Распознаю фигуры…"
+                detail.contains("ожидаю ход своей стороны", ignoreCase = true) -> "Жду свой ход"
+                detail.contains("очередь b", ignoreCase = true) -> "Жду ход чёрных"
+                detail.contains("очередь w", ignoreCase = true) -> "Жду ход белых"
+                detail.contains("Stockfish", ignoreCase = true) -> "Анализирую…"
+                else -> "Синхронизирую позицию…"
+            }
+        }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
             analyze(fen)
@@ -139,7 +151,8 @@ class OverlayService : Service() {
                 }
             } catch (error: Exception) {
                 runOnMain {
-                    moveView?.text = "—"
+                    moveView?.text = "Ошибка анализа"
+                    android.util.Log.e("ChessAIOverlay", "Stockfish analysis failed", error)
                 }
             }
         }.start()
