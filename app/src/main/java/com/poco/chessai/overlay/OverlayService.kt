@@ -70,23 +70,28 @@ class OverlayService : Service() {
 
     private fun showPanel() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val white = Color.rgb(238, 243, 250)
-        val muted = Color.rgb(155, 172, 194)
-        val cyan = Color.rgb(126, 194, 210)
+        val ink = Color.rgb(39, 51, 66)
+        val muted = Color.rgb(112, 128, 145)
+        val cyan = Color.rgb(104, 165, 184)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Color.rgb(22, 31, 47), 16)
-            setPadding(dp(9), dp(6), dp(9), dp(7)); elevation = dp(12).toFloat()
+            background = GradientDrawable().apply {
+                setColor(Color.argb(218, 246, 249, 252))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(210, 255, 255, 255))
+            }
+            setPadding(dp(13), dp(9), dp(13), dp(11))
+            elevation = dp(18).toFloat()
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = label("♞ CHESS AI", 11f, cyan, true)
+        val title = label("♞  CHESS AI", 11f, cyan, true)
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val fold = label("−", 18f, white, true).apply {
+        val fold = label("−", 18f, ink, true).apply {
             setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener { collapsed = !collapsed; body?.visibility = if (collapsed) View.GONE else View.VISIBLE; text = if (collapsed) "+" else "−" }
         }
         header.addView(fold)
-        header.addView(label("×", 18f, white, true).apply { setOnClickListener { stopSelf() } })
+        header.addView(label("×", 18f, ink, true).apply { setOnClickListener { stopSelf() } })
         root.addView(header)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(3), 0, 0) }
         body?.addView(label("МОЯ СТОРОНА", 9f, muted, true))
@@ -99,14 +104,18 @@ class OverlayService : Service() {
         sideRow.addView(blackChoice, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(3) })
         body?.addView(sideRow)
         body?.addView(label("ЛУЧШИЙ ХОД", 9f, muted, true).apply { setPadding(0, dp(5), 0, 0) })
-        moveView = label("—  →  —", 19f, white, true).apply { setPadding(0, 0, 0, 0) }
+        moveView = label("—  →  —", 21f, ink, true).apply { setPadding(0, 0, 0, 0) }
         body?.addView(moveView)
         root.addView(body)
         refreshSideButtons()
-        val lp = WindowManager.LayoutParams(dp(190), WindowManager.LayoutParams.WRAP_CONTENT,
+        val lp = WindowManager.LayoutParams(dp(224), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = dp(8); y = dp(90) }
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_BLUR_BEHIND,
+            PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = dp(8); y = dp(90)
+                setBackgroundBlurRadius(dp(26))
+            }
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
         title.setOnTouchListener { _, event ->
             when (event.action) {
@@ -130,17 +139,27 @@ class OverlayService : Service() {
         }
     }
 
+    private fun inkColor(selected: Boolean) = if (selected) Color.rgb(35, 67, 82) else Color.rgb(67, 82, 98)
+
     private fun refreshSideButtons() {
         val selected = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_PLAYER_COLOR, "w")
-        val active = Color.rgb(111, 190, 210)
-        val inactive = Color.rgb(43, 57, 77)
+        val active = Color.rgb(183, 224, 232)
+        val inactive = Color.rgb(229, 236, 242)
         whiteButton?.apply {
-            background = rounded(if (selected == "w") active else inactive, 8)
-            setTextColor(if (selected == "w") Color.rgb(8, 24, 35) else Color.rgb(238, 243, 250))
+            background = GradientDrawable().apply {
+                setColor(if (selected == "w") active else inactive)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.argb(190, 255, 255, 255))
+            }
+            setTextColor(inkColor(selected == "w"))
         }
         blackButton?.apply {
-            background = rounded(if (selected == "b") active else inactive, 8)
-            setTextColor(if (selected == "b") Color.rgb(8, 24, 35) else Color.rgb(238, 243, 250))
+            background = GradientDrawable().apply {
+                setColor(if (selected == "b") active else inactive)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.argb(190, 255, 255, 255))
+            }
+            setTextColor(inkColor(selected == "b"))
         }
     }
 
@@ -150,7 +169,7 @@ class OverlayService : Service() {
             try {
                 val result = StockfishEngine(java.io.File(applicationInfo.nativeLibraryDir, "libstockfish.so")).analyze(fen)
                 runOnMain {
-                    moveView?.text = result.bestMove
+                    moveView?.text = formatMove(result.bestMove)
                 }
             } catch (error: Exception) {
                 runOnMain {
@@ -159,6 +178,12 @@ class OverlayService : Service() {
                 }
             }
         }.start()
+    }
+
+    private fun formatMove(move: String): String {
+        if (move.length < 4) return move
+        return "${move.substring(0, 2)}  →  ${move.substring(2, 4)}" +
+            if (move.length > 4) " =${move.last()}" else ""
     }
 
     private fun runOnMain(action: () -> Unit) {
