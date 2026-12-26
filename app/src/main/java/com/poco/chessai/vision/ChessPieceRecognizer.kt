@@ -136,11 +136,25 @@ class ChessPieceRecognizer(context: Context) {
             rotatedScores.copyInto(scores)
         }
 
-        val whiteKings = symbols.count { it == 'K' }
-        val blackKings = symbols.count { it == 'k' }
-        if (whiteKings != 1 || blackKings != 1) {
-            lastFailureReason = "Короли: белых $whiteKings, чёрных $blackKings"
-            Log.w(TAG, "$lastFailureReason; placement=${symbols.concatToString()}")
+        val whiteKingSquares = symbols.indices.filter { symbols[it] == 'K' }
+        val blackKingSquares = symbols.indices.filter { symbols[it] == 'k' }
+        val whiteKingCandidates = logits.indices
+            .sortedByDescending { logits[it].getOrNull(6) ?: Float.NEGATIVE_INFINITY }
+            .take(5)
+            .joinToString { "${squareName(it)}:${"%.3f".format(argmax(logits[it]).second)}" }
+        val blackKingCandidates = logits.indices
+            .sortedByDescending { logits[it].getOrNull(12) ?: Float.NEGATIVE_INFINITY }
+            .take(5)
+            .joinToString { "${squareName(it)}:${"%.3f".format(argmax(logits[it]).second)}" }
+        if (whiteKingSquares.size != 1 || blackKingSquares.size != 1) {
+            lastFailureReason = "Короли: белых ${whiteKingSquares.size}, чёрных ${blackKingSquares.size}"
+            val grid = (0 until 8).joinToString("/") { rank ->
+                (0 until 8).joinToString("") { file ->
+                    val index = rank * 8 + file
+                    "${symbols[index]}(${"%.2f".format(scores[index])})"
+                }
+            }
+            Log.w(TAG, "$lastFailureReason; board=$grid; whiteKingCandidates=$whiteKingCandidates; blackKingCandidates=$blackKingCandidates")
             return null
         }
 
@@ -170,6 +184,12 @@ class ChessPieceRecognizer(context: Context) {
             }
         }
         return Result(placement, mean, minimum, playerColor)
+    }
+
+    private fun squareName(index: Int): String {
+        val file = ('a'.code + index % 8).toChar()
+        val rank = ('8'.code - index / 8).toChar()
+        return "$file$rank"
     }
 
     private fun countColor(board: CharArray, start: Int, end: Int, white: Boolean): Int =
