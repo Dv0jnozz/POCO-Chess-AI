@@ -20,6 +20,8 @@ class LiveGameStateTracker {
     private var halfmove = 0
     private var fullmove = 1
     private var lastAnalyzedFen: String? = null
+    private var rejectedPlacement: String? = null
+    private var rejectedPlacementCount = 0
 
     @Synchronized
     fun setPlayerColor(color: Char) {
@@ -61,22 +63,19 @@ class LiveGameStateTracker {
         val expectedSources = if (expectedMover != null) {
             fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
         } else emptyList()
-        // Once the side to move is known, never silently accept a move
-        // made by the opposite color. A missed/incorrect recognition frame
-        // must be retried rather than converted into a wrong-side FEN.
-        if (expectedMover != null && expectedSources.isEmpty()) {
-            return Update(null, "Обнаружен ход не той стороны; позицию не передаю движку", accepted = false)
-        }
-        val sources = if (expectedMover != null) expectedSources else fallbackSources
+        // Normally use the expected side. If a capture frame was missed,
+        // recover the actual mover from the changed squares instead of
+        // rejecting every later position forever.
+        val sources = if (expectedSources.isNotEmpty()) expectedSources else fallbackSources
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
-        // One normal move changes at most two source/destination squares;
-        // castling changes four. En-passant also empties the captured pawn's
-        // square, so source selection is constrained by side-to-move or by
-        // matching the moved piece at its destination.
+        // A single move (including castling/en-passant) is recoverable even
+        // when the expected side was stale. More than four changed squares
+        // means multiple frames/plies may have been skipped; retry once, then
+        // rebase the tracker so it cannot remain stuck on an obsolete board.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
-            return Update(null, "Переход позиции неоднозначен; повторяю распознавание", accepted = false)
+            return rejectOrResync(recognition.piecePlacement, current, "Переход позиции неоднозначен")
         }
 
         val missedTransition = sideToMove != null && sideToMove != mover
@@ -103,6 +102,31 @@ class LiveGameStateTracker {
             "Очередь восстановлена после пропущенного кадра; очередь $sideToMove"
         } else "Ход распознан; очередь $sideToMove"
         return maybeAnalyze(recognition.piecePlacement, syncMessage)
+    }
+
+    private fun rejectOrResync(placement: String, current: CharArray, reason: String): Update {
+        if (rejectedPlacement == placement) {
+            rejectedPlacementCount++
+        } else {
+            rejectedPlacement = placement
+            rejectedPlacementCount = 1
+        }
+        if (rejectedPlacementCount < 2) {
+            return Update(null, "$reason; повторяю распознавание", accepted = false)
+        }
+
+        // Two identical recognitions confirm that the old baseline is stale.
+        // Rebase without inventing a turn; the next observed single move tells
+        // us which side moved and restores turn tracking safely.
+        previous = current
+        sideToMove = null
+        castling = "-"
+        enPassant = "-"
+        halfmove = 0
+        lastAnalyzedFen = null
+        rejectedPlacement = null
+        rejectedPlacementCount = 0
+        return Update(null, "Позиция синхронизирована заново; отслеживаю следующий ход")
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {
