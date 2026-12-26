@@ -5,6 +5,9 @@ import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -21,6 +24,11 @@ import com.poco.chessai.engine.StockfishEngine
 class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var panel: View? = null
+    private var arrowView: MoveArrowView? = null
+    private var boardLeft = 0
+    private var boardTop = 0
+    private var boardSize = 0
+    private var boardFlipped = false
     private var body: LinearLayout? = null
     private var moveView: TextView? = null
     private var whiteButton: TextView? = null
@@ -56,6 +64,10 @@ class OverlayService : Service() {
         }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
+            boardLeft = intent.getIntExtra(EXTRA_BOARD_LEFT, 0)
+            boardTop = intent.getIntExtra(EXTRA_BOARD_TOP, 0)
+            boardSize = intent.getIntExtra(EXTRA_BOARD_SIZE, 0)
+            boardFlipped = intent.getBooleanExtra(EXTRA_BOARD_FLIPPED, false)
             analyze(fen)
         }
         return START_STICKY
@@ -177,7 +189,10 @@ class OverlayService : Service() {
             try {
                 val result = stockfish.analyze(fen)
                 runOnMain {
-                    if (generation == analysisGeneration) moveView?.text = formatMove(result.bestMove)
+                    if (generation == analysisGeneration) {
+                        moveView?.text = formatMove(result.bestMove)
+                        showMoveArrow(result.bestMove)
+                    }
                 }
             } catch (error: Exception) {
                 if (error !is InterruptedException) {
@@ -196,6 +211,85 @@ class OverlayService : Service() {
         worker.start()
     }
 
+    private fun showMoveArrow(move: String) {
+        if (move.length < 4 || boardSize <= 0) return
+        val wm = windowManager ?: return
+        val view = arrowView ?: MoveArrowView().also { created ->
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            runCatching { wm.addView(created, params) }
+                .onSuccess { arrowView = created }
+                .onFailure { android.util.Log.e("ChessAIOverlay", "Cannot show move arrow", it) }
+        }
+        view.update(boardLeft, boardTop, boardSize, boardFlipped, move)
+    }
+
+    private inner class MoveArrowView : View(this@OverlayService) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(45, 205, 120)
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private var left = 0
+        private var top = 0
+        private var size = 0
+        private var flipped = false
+        private var move = ""
+
+        fun update(boardLeft: Int, boardTop: Int, boardSize: Int, boardFlipped: Boolean, bestMove: String) {
+            left = boardLeft; top = boardTop; size = boardSize
+            flipped = boardFlipped; move = bestMove
+            visibility = View.VISIBLE
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (size <= 0 || move.length < 4) return
+            fun point(square: String): Pair<Float, Float> {
+                var file = square[0] - 'a'
+                var rank = 8 - (square[1] - '0')
+                if (flipped) { file = 7 - file; rank = 7 - rank }
+                val cell = size / 8f
+                return Pair(left + (file + 0.5f) * cell, top + (rank + 0.5f) * cell)
+            }
+            val (x1, y1) = point(move.substring(0, 2))
+            val (x2, y2) = point(move.substring(2, 4))
+            val dx = x2 - x1
+            val dy = y2 - y1
+            val length = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+            val ux = dx / length
+            val uy = dy / length
+            val head = (size / 8f * 0.30f).coerceAtLeast(15f)
+            val endX = x2 - ux * head * 0.65f
+            val endY = y2 - uy * head * 0.65f
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (size / 8f * 0.13f).coerceAtLeast(7f)
+            paint.alpha = 220
+            canvas.drawLine(x1, y1, endX, endY, paint)
+            val path = Path().apply {
+                moveTo(x2, y2)
+                lineTo(x2 - ux * head - uy * head * 0.65f, y2 - uy * head + ux * head * 0.65f)
+                lineTo(x2 - ux * head + uy * head * 0.65f, y2 - uy * head - ux * head * 0.65f)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            canvas.drawPath(path, paint)
+            paint.alpha = 255
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (size / 8f * 0.06f).coerceAtLeast(4f)
+            canvas.drawCircle(x1, y1, head * 0.42f, paint)
+        }
+    }
+
     private fun formatMove(move: String): String {
         if (move.length < 4) return move
         return "${move.substring(0, 2)}  →  ${move.substring(2, 4)}" +
@@ -209,6 +303,8 @@ class OverlayService : Service() {
     private fun removePanel() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
         panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
+        arrowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        arrowView = null
     }
     override fun onDestroy() {
         synchronized(analysisLock) { analysisGeneration++; analysisThread?.interrupt(); analysisThread = null }
@@ -224,6 +320,10 @@ class OverlayService : Service() {
         const val EXTRA_STATUS = "status"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"
+        const val EXTRA_BOARD_LEFT = "board_left"
+        const val EXTRA_BOARD_TOP = "board_top"
+        const val EXTRA_BOARD_SIZE = "board_size"
+        const val EXTRA_BOARD_FLIPPED = "board_flipped"
         private const val PREFERENCES = "poco_chess_settings"
         private const val KEY_PLAYER_COLOR = "player_color"
     }
