@@ -75,7 +75,7 @@ class MainActivity : Activity() {
 
         val captureCard = cardLayout()
         captureCard.addView(sectionTitle("ТРАНСЛЯЦИЯ ЭКРАНА"), params(bottom = 5))
-        captureCard.addView(bodyText("Захват изображения работает, но автоматическое распознавание доски и фигур пока не подключено."), params(bottom = 12))
+        captureCard.addView(bodyText("Захват экрана распознаёт доску и фигуры на устройстве. После подтверждения устойчивой позиции приложение отслеживает ход и запускает Stockfish для твоей стороны."), params(bottom = 12))
         captureCard.addView(actionButton("Начать захват экрана") {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
@@ -155,7 +155,7 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             })
-            status.text = "Захват запущен. Анализ позиции пока недоступен без распознавания доски."
+            status.text = "Захват и распознавание запущены. Включи плавающую панель, чтобы видеть подсказку Stockfish."
         } else status.text = "Разрешение на захват экрана не выдано."
     }
 
