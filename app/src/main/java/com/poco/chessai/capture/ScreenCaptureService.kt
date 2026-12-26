@@ -107,7 +107,10 @@ class ScreenCaptureService : Service() {
                         analyzeFrame(image)
                     } catch (error: Exception) {
                         Log.e(TAG, "Frame analysis failed before a move could be produced", error)
-                        publishOverlayStatus("ОШИБКА ОБРАБОТКИ", error.javaClass.simpleName + ": " + (error.message ?: "нет подробностей"))
+                        val details = generateSequence(error as Throwable?) { it.cause }
+                            .map { it.javaClass.simpleName + ": " + (it.message ?: "без сообщения") }
+                            .joinToString(" <- ")
+                        publishOverlayStatus("ОШИБКА ОБРАБОТКИ", details.take(500))
                     } finally {
                         image.close()
                     }
