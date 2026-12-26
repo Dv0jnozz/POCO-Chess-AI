@@ -37,8 +37,9 @@ class OverlayService : Service() {
         if (intent?.action == ACTION_STATUS) {
             val status = intent.getStringExtra(EXTRA_STATUS).orEmpty()
             val detail = intent.getStringExtra(EXTRA_DETAIL).orEmpty()
+            moveView?.textSize = if (status.contains("ОШИБКА")) 13f else 19f
             moveView?.text = when {
-                status.contains("ОШИБКА") -> "Сбой: ${detail.take(36)}"
+                status.contains("ОШИБКА") -> "Сбой: ${detail.take(120)}"
                 status.contains("ПОИСК") && detail.contains("Доска не найдена") -> "Нет доски • ${detail.substringAfter("кадр ").take(12)}"
                 status.contains("ПОИСК") -> "Ищу доску…"
                 status.contains("РАСПОЗНАВАНИЕ") -> "Распознаю фигуры…"
