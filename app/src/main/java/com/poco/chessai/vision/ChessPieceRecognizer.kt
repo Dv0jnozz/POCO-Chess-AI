@@ -42,26 +42,39 @@ class ChessPieceRecognizer(context: Context) {
 
     @Synchronized
     fun recognize(board: Bitmap): Result? {
-        require(board.width == board.height) {
-            "Для модели нужна квадратная доска, получено ${board.width}×${board.height}"
-        }
-        val input = preprocess(board)
-        val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-        Log.d(TAG, "ONNX inference: input=\$inputName shape=${shape.contentToString()} values=${input.size}")
-        OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), shape).use { tensor ->
-            session.run(mapOf(inputName to tensor)).use { outputs ->
-                if (outputs.size() != 1) {
-                    throw IllegalStateException("Модель вернула ${outputs.size()} выходов вместо одного")
-                }
-                val raw = outputs[0].value
-                @Suppress("UNCHECKED_CAST")
-                val batch = raw as? Array<Array<FloatArray>>
-                    ?: throw IllegalStateException("Неожиданный формат выхода ONNX: ${raw?.javaClass?.name}")
-                if (batch.size != 1 || batch[0].size != 64) {
-                    throw IllegalStateException("Неожиданный размер выхода ONNX: batch=${batch.size}, squares=${batch.firstOrNull()?.size}")
-                }
-                return decode(batch[0])
+        var stage = "проверка изображения"
+        try {
+            require(board.width == board.height) {
+                "Для модели нужна квадратная доска, получено ${board.width}×${board.height}"
             }
+            stage = "подготовка входного тензора"
+            val input = preprocess(board)
+            val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+            Log.d(TAG, "ONNX inference: input=$inputName shape=${shape.contentToString()} values=${input.size}")
+
+            stage = "создание ONNX-тензора"
+            OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), shape).use { tensor ->
+                stage = "выполнение session.run"
+                session.run(mapOf(inputName to tensor)).use { outputs ->
+                    stage = "чтение результата ONNX"
+                    if (outputs.size() != 1) {
+                        throw IllegalStateException("Модель вернула ${outputs.size()} выходов вместо одного")
+                    }
+                    val raw = outputs[0].value
+                    @Suppress("UNCHECKED_CAST")
+                    val batch = raw as? Array<Array<FloatArray>>
+                        ?: throw IllegalStateException("Неожиданный формат выхода ONNX: ${raw?.javaClass?.name}")
+                    if (batch.size != 1 || batch[0].size != 64) {
+                        throw IllegalStateException("Неожиданный размер выхода ONNX: batch=${batch.size}, squares=${batch.firstOrNull()?.size}")
+                    }
+                    stage = "распознавание 64 клеток"
+                    return decode(batch[0])
+                }
+            }
+        } catch (error: Exception) {
+            val detail = "${error.javaClass.simpleName}: ${error.message ?: "без сообщения"}"
+            Log.e(TAG, "Failed at stage '$stage': $detail", error)
+            throw IllegalStateException("Этап: $stage. $detail", error)
         }
     }
 
