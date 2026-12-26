@@ -106,7 +106,8 @@ class ScreenCaptureService : Service() {
                     try {
                         analyzeFrame(image)
                     } catch (error: Exception) {
-                        Log.w(TAG, "Frame analysis failed", error)
+                        Log.e(TAG, "Frame analysis failed before a move could be produced", error)
+                        publishOverlayStatus("ОШИБКА ОБРАБОТКИ", error.javaClass.simpleName + ": " + (error.message ?: "нет подробностей"))
                     } finally {
                         image.close()
                     }
@@ -155,7 +156,12 @@ class ScreenCaptureService : Service() {
                 pixels[y * paddedWidth + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
             }
         }
-        val fullBitmap = Bitmap.createBitmap(pixels, paddedWidth, height, Bitmap.Config.ARGB_8888)
+        val paddedBitmap = Bitmap.createBitmap(pixels, paddedWidth, height, Bitmap.Config.ARGB_8888)
+        // ImageReader rows can contain alignment padding. Never let that padding
+        // become part of the screenshot or distort the board aspect ratio.
+        val fullBitmap = if (paddedWidth != width) {
+            Bitmap.createBitmap(paddedBitmap, 0, 0, width, height).also { paddedBitmap.recycle() }
+        } else paddedBitmap
         val scale = minOf(1f, MAX_ANALYSIS_WIDTH.toFloat() / fullBitmap.width)
         val analysisBitmap = if (scale < 1f) {
             Bitmap.createScaledBitmap(
@@ -228,7 +234,7 @@ class ScreenCaptureService : Service() {
                 }
             } else {
                 Log.d(TAG, "No confident board: capture=${width}x${height}, analysis=${analysisBitmap.width}x${analysisBitmap.height}, expected device profile=1220x2712")
-                publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Доска не найдена в кадре ${analysisBitmap.width}×${analysisBitmap.height}. Проверь, что доска целиком видна.")
+                publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Доска не найдена: кадр ${analysisBitmap.width}×${analysisBitmap.height}, захват ${width}×${height}.")
             }
         } finally {
             if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
