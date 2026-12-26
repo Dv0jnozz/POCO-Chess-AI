@@ -27,6 +27,9 @@ class OverlayService : Service() {
     private var blackButton: TextView? = null
     private var collapsed = false
     private val clickTone by lazy { ToneGenerator(AudioManager.STREAM_SYSTEM, 40) }
+    private val analysisLock = Any()
+    @Volatile private var analysisThread: Thread? = null
+    @Volatile private var analysisGeneration = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -163,20 +166,33 @@ class OverlayService : Service() {
     }
 
     private fun analyze(fen: String) {
+        val generation = synchronized(analysisLock) {
+            analysisGeneration++
+            analysisThread?.interrupt()
+            analysisGeneration
+        }
         moveView?.text = "…"
-        Thread {
+        val worker = Thread({
             try {
                 val result = StockfishEngine(java.io.File(applicationInfo.nativeLibraryDir, "libstockfish.so")).analyze(fen)
                 runOnMain {
-                    moveView?.text = formatMove(result.bestMove)
+                    if (generation == analysisGeneration) moveView?.text = formatMove(result.bestMove)
                 }
             } catch (error: Exception) {
-                runOnMain {
-                    moveView?.text = "Ошибка анализа"
+                if (error !is InterruptedException) {
                     android.util.Log.e("ChessAIOverlay", "Stockfish analysis failed", error)
+                    runOnMain {
+                        if (generation == analysisGeneration) moveView?.text = "Ошибка анализа"
+                    }
+                }
+            } finally {
+                synchronized(analysisLock) {
+                    if (generation == analysisGeneration) analysisThread = null
                 }
             }
-        }.start()
+        }, "StockfishAnalysis")
+        synchronized(analysisLock) { analysisThread = worker }
+        worker.start()
     }
 
     private fun formatMove(move: String): String {
@@ -193,7 +209,12 @@ class OverlayService : Service() {
         panel?.let { view -> runCatching { windowManager?.removeView(view) } }
         panel = null; body = null; moveView = null; whiteButton = null; blackButton = null
     }
-    override fun onDestroy() { removePanel(); clickTone.release(); super.onDestroy() }
+    override fun onDestroy() {
+        synchronized(analysisLock) { analysisGeneration++; analysisThread?.interrupt(); analysisThread = null }
+        removePanel()
+        clickTone.release()
+        super.onDestroy()
+    }
 
     companion object {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
