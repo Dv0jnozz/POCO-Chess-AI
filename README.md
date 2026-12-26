@@ -1,6 +1,6 @@
-# POCO Chess AI
+# Chess AI
 
-Android chess-position assistant for POCO X6 Pro (Android 16).
+Android chess-position assistant for Android 16.
 
 ## Goal
 
@@ -61,3 +61,8 @@ TBD.
 ### Player-side setting
 
 The main screen now lets the player explicitly choose White or Black. This preference is stored locally and supplied to the live game-state tracker, so the tracker no longer needs to infer the user's side from board-piece distribution. The choice controls which side-to-move triggers Stockfish analysis; it does not replace board recognition or move tracking.
+
+
+## Current recognition troubleshooting
+
+The compact overlay now reports short live states in the best-move row (board search, piece recognition, waiting for a turn, and analysis) instead of leaving an unexplained dash. ChessQ Lite V4 uses per-square logits with class order documented by its model publisher; recognition confidence thresholds were relaxed so a single uncertain square does not reject an otherwise valid full-board prediction. This is a calibration change, not proof of recognition accuracy on every Chess.com theme. Device validation is still required.
