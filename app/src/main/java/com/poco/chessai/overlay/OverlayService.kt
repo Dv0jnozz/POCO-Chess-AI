@@ -63,8 +63,7 @@ class OverlayService : Service() {
             }
         }
         if (intent?.action == ACTION_CLEAR_ARROW) {
-            clearMoveArrow()
-            moveView?.text = "Жду изменения позиции…"
+            arrowView?.visibility = View.GONE
         }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
@@ -213,15 +212,6 @@ class OverlayService : Service() {
         }, "StockfishAnalysis")
         synchronized(analysisLock) { analysisThread = worker }
         worker.start()
-    }
-
-    private fun clearMoveArrow() {
-        arrowView?.visibility = View.GONE
-        synchronized(analysisLock) {
-            analysisGeneration++
-            analysisThread?.interrupt()
-            analysisThread = null
-        }
     }
 
     private fun showMoveArrow(move: String) {
