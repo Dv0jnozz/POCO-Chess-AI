@@ -44,3 +44,13 @@ Screen capture requires explicit user consent. The design target is on-device pr
 ## License
 
 TBD.
+
+
+## Live board recognition (in progress)
+
+- Screen capture now crops the detected 8x8 board and runs an on-device ChessQ Lite V4 classifier.
+- The classifier predicts an empty square or one of the 12 piece/color classes for each square.
+- Low-confidence predictions and positions without exactly one king of each color are rejected.
+- A position is only logged as stable after three matching sampled frames.
+- The model is fetched during CI rather than committed to the repository. It adds roughly 35 MB to the APK and is licensed under PolyForm Noncommercial 1.0.0; this build is for permitted personal/noncommercial use only. Commercial distribution requires separate permission.
+- **Not complete yet:** reliable turn/player tracking, move-history state (castling/en-passant counters), legal-position validation, and automatic Stockfish dispatch/arrow display. A recognized piece map is not yet a complete FEN and is not sent to Stockfish.
