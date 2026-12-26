@@ -51,6 +51,7 @@ class MainActivity : Activity() {
             background = rounded(card, 16)
         }
         val content = LinearLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(28))
         }
@@ -98,7 +99,7 @@ class MainActivity : Activity() {
         content.addView(autoCard)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg)
+            setBackgroundColor(Color.TRANSPARENT)
             isFillViewport = true
             addView(content)
         }
