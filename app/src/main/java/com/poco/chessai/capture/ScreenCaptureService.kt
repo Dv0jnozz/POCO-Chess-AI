@@ -141,36 +141,44 @@ class ScreenCaptureService : Service() {
     }
 
     private fun analyzeFrame(image: Image) {
-        val frameStartedAt = SystemClock.elapsedRealtime()
         val plane = image.planes.firstOrNull() ?: return
         val width = image.width
         val height = image.height
+        Log.d(TAG, "Capture frame=${width}x${height}; target device profile=1220x2712")
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val buffer = plane.buffer
+        val rowPadding = rowStride - pixelStride * width
+        val paddedWidth = width + rowPadding / pixelStride
+        val pixels = IntArray(paddedWidth * height)
         val bytes = ByteArray(buffer.remaining())
         buffer.get(bytes)
-
-        // Convert directly to the small vision frame. Building a full-resolution
-        // IntArray + Bitmap and then scaling it was wasting time and memory every sample.
-        val scale = minOf(1f, MAX_ANALYSIS_WIDTH.toFloat() / width)
-        val analysisWidth = (width * scale).toInt().coerceAtLeast(1)
-        val analysisHeight = (height * scale).toInt().coerceAtLeast(1)
-        val pixels = IntArray(analysisWidth * analysisHeight)
-        for (y in 0 until analysisHeight) {
-            val sourceY = (y / scale).toInt().coerceAtMost(height - 1)
-            val rowStart = sourceY * rowStride
-            for (x in 0 until analysisWidth) {
-                val sourceX = (x / scale).toInt().coerceAtMost(width - 1)
-                val offset = rowStart + sourceX * pixelStride
+        for (y in 0 until height) {
+            val rowStart = y * rowStride
+            for (x in 0 until width) {
+                val offset = rowStart + x * pixelStride
                 val red = bytes[offset].toInt() and 0xff
                 val green = bytes[offset + 1].toInt() and 0xff
                 val blue = bytes[offset + 2].toInt() and 0xff
                 val alpha = bytes[offset + 3].toInt() and 0xff
-                pixels[y * analysisWidth + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                pixels[y * paddedWidth + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
             }
         }
-        val analysisBitmap = Bitmap.createBitmap(pixels, analysisWidth, analysisHeight, Bitmap.Config.ARGB_8888)
+        val paddedBitmap = Bitmap.createBitmap(pixels, paddedWidth, height, Bitmap.Config.ARGB_8888)
+        // ImageReader rows can contain alignment padding. Never let that padding
+        // become part of the screenshot or distort the board aspect ratio.
+        val fullBitmap = if (paddedWidth != width) {
+            Bitmap.createBitmap(paddedBitmap, 0, 0, width, height).also { paddedBitmap.recycle() }
+        } else paddedBitmap
+        val scale = minOf(1f, MAX_ANALYSIS_WIDTH.toFloat() / fullBitmap.width)
+        val analysisBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                fullBitmap,
+                (fullBitmap.width * scale).toInt().coerceAtLeast(1),
+                (fullBitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else fullBitmap
         try {
             val bounds = cachedBoardBounds ?: boardDetector.detect(analysisBitmap)?.also { cachedBoardBounds = it }
             if (bounds != null) {
@@ -205,6 +213,12 @@ class ScreenCaptureService : Service() {
                             pendingStableFrames = 1
                         }
                         if (pendingStableFrames >= 2) {
+                            // A stable board change means the previous suggested move is stale.
+                            if (Settings.canDrawOverlays(this)) {
+                                startService(Intent(this, OverlayService::class.java).apply {
+                                    action = OverlayService.ACTION_CLEAR_ARROW
+                                })
+                            }
                             previousBoardFingerprint = fingerprint
                             pendingBoardFingerprint = null
                             pendingStableFrames = 0
@@ -232,11 +246,9 @@ class ScreenCaptureService : Service() {
                                     startService(Intent(this, OverlayService::class.java).apply {
                                         action = OverlayService.ACTION_ANALYZE
                                         putExtra(OverlayService.EXTRA_FEN, fen)
-                                        // Board coordinates are translated from the downscaled
-                                        // analysis frame back to the captured display pixels.
-                                        putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left / scale).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top / scale).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize * 8 / scale).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left.toFloat() * width / analysisBitmap.width).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top.toFloat() * height / analysisBitmap.height).toInt())
+                                        putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize.toFloat() * 8 * width / analysisBitmap.width).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_FLIPPED, (recognized.playerColor ?: selectedColor) == 'b')
                                     })
                                 }
@@ -251,8 +263,8 @@ class ScreenCaptureService : Service() {
                 publishOverlayStatus("ПОИСК ШАХМАТНОЙ ДОСКИ", "Доска не найдена: кадр ${analysisBitmap.width}×${analysisBitmap.height}, захват ${width}×${height}.")
             }
         } finally {
-            analysisBitmap.recycle()
-            Log.d(TAG, "Frame pipeline total=${SystemClock.elapsedRealtime() - frameStartedAt}ms")
+            if (analysisBitmap !== fullBitmap) analysisBitmap.recycle()
+            fullBitmap.recycle()
         }
     }
 
