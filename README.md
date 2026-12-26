@@ -56,3 +56,8 @@ TBD.
 - Stable recognized positions are passed to a live game-state tracker. It identifies the mover from successive board changes, tracks side-to-move and common castling/en-passant/halfmove state, and dispatches a FEN to Stockfish only when the tracked turn matches the detected player color.
 - If capture starts in the middle of a game, the first screenshot alone cannot reveal whose turn it is or the earlier castling history; the app waits for a subsequent stable move before enabling automatic analysis and conservatively starts with no castling rights.
 - This is an initial implementation, not yet validated on the POCO X6 Pro or a range of Chess.com themes. Missed/ambiguous multi-square transitions are rejected rather than guessed. Legal-move validation and a visual arrow remain follow-up work.
+
+
+### Player-side setting
+
+The main screen now lets the player explicitly choose White or Black. This preference is stored locally and supplied to the live game-state tracker, so the tracker no longer needs to infer the user's side from board-piece distribution. The choice controls which side-to-move triggers Stockfish analysis; it does not replace board recognition or move tracking.
