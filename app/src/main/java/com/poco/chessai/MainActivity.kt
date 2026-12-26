@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     }
 
     private fun showWelcome() {
+        if (root.childCount > 1) root.removeViews(1, root.childCount - 1)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
