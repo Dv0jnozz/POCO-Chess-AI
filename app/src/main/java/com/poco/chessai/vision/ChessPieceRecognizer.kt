@@ -32,7 +32,6 @@ class ChessPieceRecognizer(context: Context) {
             options.setIntraOpNumThreads(2)
             options.setInterOpNumThreads(1)
             options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
-            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
             environment.createSession(bytes, options)
         }
     }
