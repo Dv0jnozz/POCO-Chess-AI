@@ -27,7 +27,8 @@ class OverlayService : Service() {
     private var blackButton: TextView? = null
     private var collapsed = false
     private val clickTone by lazy { ToneGenerator(AudioManager.STREAM_SYSTEM, 40) }
-    private val analysisLock = Any()\n    private val stockfish by lazy { StockfishEngine(java.io.File(applicationInfo.nativeLibraryDir, "libstockfish.so")) }
+    private val analysisLock = Any()
+    private val stockfish by lazy { StockfishEngine(java.io.File(applicationInfo.nativeLibraryDir, "libstockfish.so")) }
     @Volatile private var analysisThread: Thread? = null
     @Volatile private var analysisGeneration = 0L
 
