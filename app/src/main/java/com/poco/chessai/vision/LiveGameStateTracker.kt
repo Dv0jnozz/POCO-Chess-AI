@@ -116,17 +116,21 @@ class LiveGameStateTracker {
         }
 
         // Two identical recognitions confirm that the old baseline is stale.
-        // Rebase without inventing a turn; the next observed single move tells
-        // us which side moved and restores turn tracking safely.
+        // Rebase the board and resume analysis for the configured player instead
+        // of leaving sideToMove=null forever on an unchanged position. This is
+        // a recovery baseline: castling/en-passant history is intentionally lost.
         previous = current
-        sideToMove = null
+        sideToMove = playerColor
         castling = "-"
         enPassant = "-"
         halfmove = 0
         lastAnalyzedFen = null
         rejectedPlacement = null
         rejectedPlacementCount = 0
-        return Update(null, "Позиция синхронизирована заново; отслеживаю следующий ход")
+        return maybeAnalyze(
+            placement,
+            "Позиция синхронизирована заново; восстановлена очередь выбранной стороны"
+        )
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {
