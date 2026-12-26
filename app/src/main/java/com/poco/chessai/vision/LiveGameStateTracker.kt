@@ -61,7 +61,13 @@ class LiveGameStateTracker {
         val expectedSources = if (expectedMover != null) {
             fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
         } else emptyList()
-        val sources = expectedSources.ifEmpty { fallbackSources }
+        // Once the side to move is known, never silently accept a move
+        // made by the opposite color. A missed/incorrect recognition frame
+        // must be retried rather than converted into a wrong-side FEN.
+        if (expectedMover != null && expectedSources.isEmpty()) {
+            return Update(null, "Обнаружен ход не той стороны; позицию не передаю движку", accepted = false)
+        }
+        val sources = if (expectedMover != null) expectedSources else fallbackSources
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
