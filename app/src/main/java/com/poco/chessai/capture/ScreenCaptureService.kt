@@ -197,7 +197,7 @@ class ScreenCaptureService : Service() {
                         lastPiecePlacement = null
                         stablePlacementFrames = 0
                         Log.d(TAG, "Board found, but piece recognition confidence or king validation was insufficient")
-                        publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "Доска найдена, но модель не уверена в фигурах. Проверяю следующий кадр.")
+                        publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Проверяю следующий кадр.")
                     } else {
                         if (recognized.piecePlacement == lastPiecePlacement) {
                             stablePlacementFrames++
