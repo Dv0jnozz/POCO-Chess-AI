@@ -73,11 +73,11 @@ class OverlayService : Service() {
         header.addView(close)
         root.addView(header)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(7), 0, 0) }
-        statusView = label("РУЧНОЙ АНАЛИЗ • ОЖИДАНИЕ FEN", 10f, cyan, true)
+        statusView = label("АВТОАНАЛИЗ • ОЖИДАНИЕ ПОЗИЦИИ", 10f, cyan, true)
         moveView = label("—  →  —", 22f, white, true)
         evalView = label("Оценка: —", 12f, white)
         depthView = label("Глубина: —", 12f, white)
-        detailView = label("Вставь FEN текущей позиции. Захват экрана пока не распознаёт фигуры.", 10f, muted)
+        detailView = label("Ожидаю устойчивую распознанную позицию и очередь твоего хода.", 10f, muted)
         body?.apply {
             addView(statusView); addView(label("ЛУЧШИЙ ХОД", 10f, muted)); addView(moveView)
             addView(evalView); addView(depthView); addView(detailView)
@@ -100,7 +100,7 @@ class OverlayService : Service() {
     }
 
     private fun analyze(fen: String) {
-        statusView?.text = "STOCKFISH • РУЧНОЙ FEN"
+        statusView?.text = "STOCKFISH • ПОЗИЦИЯ С ЭКРАНА"
         moveView?.text = "…"
         detailView?.text = "Вычисление позиции"
         Thread {
@@ -111,7 +111,7 @@ class OverlayService : Service() {
                     moveView?.text = result.bestMove
                     evalView?.text = "Оценка: ${result.evaluation}"
                     depthView?.text = "Глубина: ${result.depth} ply"
-                    detailView?.text = "Оценка движка для переданного FEN"
+                    detailView?.text = "Автоматически распознанная позиция; ход твоей стороны"
                 }
             } catch (error: Exception) {
                 runOnMain {
