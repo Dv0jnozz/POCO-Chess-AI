@@ -223,6 +223,7 @@ class OverlayService : Service() {
     }
 
     private fun showMoveArrow(move: String) {
+        if (getSharedPreferences(PREFERENCES, MODE_PRIVATE).getBoolean(KEY_PANEL_DISMISSED, false)) return
         if (move.length < 4 || boardSize <= 0) return
         val wm = windowManager ?: return
         val view = arrowView ?: MoveArrowView().also { created ->
