@@ -251,6 +251,8 @@ class OverlayService : Service() {
             left = boardLeft; top = boardTop; size = boardSize
             flipped = boardFlipped; move = bestMove
             visibility = View.VISIBLE
+            alpha = 0f
+            animate().alpha(1f).setDuration(220).start()
             invalidate()
         }
 
@@ -277,8 +279,8 @@ class OverlayService : Service() {
             val shaft = (cell * 0.19f).coerceAtLeast(9f)
             val elbowX = if (kotlin.math.abs(x2 - x1) > kotlin.math.abs(y2 - y1)) x2 else x1
             val elbowY = if (elbowX == x1) y2 else y1
-            val dx = x2 - elbowX
-            val dy = y2 - elbowY
+            val dx = x2 - if (knight) elbowX else x1
+            val dy = y2 - if (knight) elbowY else y1
             val length = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
             val ux = dx / length
             val uy = dy / length
