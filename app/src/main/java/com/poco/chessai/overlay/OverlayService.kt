@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -114,7 +115,7 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = dp(8); y = dp(90)
-                setBackgroundBlurRadius(dp(26))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setBackgroundBlurRadius(dp(26))
             }
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
         title.setOnTouchListener { _, event ->
