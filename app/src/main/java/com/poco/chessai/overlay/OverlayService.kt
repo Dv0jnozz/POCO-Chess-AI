@@ -62,6 +62,10 @@ class OverlayService : Service() {
                 else -> "Синхронизирую позицию…"
             }
         }
+        if (intent?.action == ACTION_CLEAR_ARROW) {
+            clearMoveArrow()
+            moveView?.text = "Жду изменения позиции…"
+        }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
             boardLeft = intent.getIntExtra(EXTRA_BOARD_LEFT, 0)
@@ -211,6 +215,15 @@ class OverlayService : Service() {
         worker.start()
     }
 
+    private fun clearMoveArrow() {
+        arrowView?.visibility = View.GONE
+        synchronized(analysisLock) {
+            analysisGeneration++
+            analysisThread?.interrupt()
+            analysisThread = null
+        }
+    }
+
     private fun showMoveArrow(move: String) {
         if (move.length < 4 || boardSize <= 0) return
         val wm = windowManager ?: return
@@ -254,12 +267,16 @@ class OverlayService : Service() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (size <= 0 || move.length < 4) return
+            // Overlay windows can have a non-zero screen origin on devices with
+            // display cutouts/status bars. Convert screenshot coordinates to this View.
+            val screenOrigin = IntArray(2)
+            getLocationOnScreen(screenOrigin)
             fun point(square: String): Pair<Float, Float> {
                 var file = square[0] - 'a'
                 var rank = 8 - (square[1] - '0')
                 if (flipped) { file = 7 - file; rank = 7 - rank }
                 val cell = size / 8f
-                return Pair(left + (file + 0.5f) * cell, top + (rank + 0.5f) * cell)
+                return Pair(left - screenOrigin[0] + (file + 0.5f) * cell, top - screenOrigin[1] + (rank + 0.5f) * cell)
             }
             val (x1, y1) = point(move.substring(0, 2))
             val (x2, y2) = point(move.substring(2, 4))
@@ -332,6 +349,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.poco.chessai.overlay.STOP"
         const val ACTION_ANALYZE = "com.poco.chessai.overlay.ANALYZE"
         const val ACTION_STATUS = "com.poco.chessai.overlay.STATUS"
+        const val ACTION_CLEAR_ARROW = "com.poco.chessai.overlay.CLEAR_ARROW"
         const val EXTRA_STATUS = "status"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"
