@@ -245,7 +245,7 @@ class OverlayService : Service() {
 
     private inner class MoveArrowView : View(this@OverlayService) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(45, 205, 120)
+            color = Color.rgb(255, 183, 44)
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
@@ -260,6 +260,8 @@ class OverlayService : Service() {
             left = boardLeft; top = boardTop; size = boardSize
             flipped = boardFlipped; move = bestMove
             visibility = View.VISIBLE
+            alpha = 0f
+            animate().alpha(1f).setDuration(220).start()
             invalidate()
         }
 
@@ -279,30 +281,41 @@ class OverlayService : Service() {
             }
             val (x1, y1) = point(move.substring(0, 2))
             val (x2, y2) = point(move.substring(2, 4))
-            val dx = x2 - x1
-            val dy = y2 - y1
+            val cell = size / 8f
+            val knight = (kotlin.math.abs(move[0] - move[2]) == 1 && kotlin.math.abs(move[1] - move[3]) == 2) ||
+                (kotlin.math.abs(move[0] - move[2]) == 2 && kotlin.math.abs(move[1] - move[3]) == 1)
+            val head = (cell * 0.43f).coerceAtLeast(19f)
+            val shaft = (cell * 0.19f).coerceAtLeast(9f)
+            val elbowX = if (kotlin.math.abs(x2 - x1) > kotlin.math.abs(y2 - y1)) x2 else x1
+            val elbowY = if (elbowX == x1) y2 else y1
+            val dx = x2 - if (knight) elbowX else x1
+            val dy = y2 - if (knight) elbowY else y1
             val length = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
             val ux = dx / length
             val uy = dy / length
-            val head = (size / 8f * 0.30f).coerceAtLeast(15f)
-            val endX = x2 - ux * head * 0.65f
-            val endY = y2 - uy * head * 0.65f
+            val route = Path().apply {
+                moveTo(x1, y1)
+                if (knight) lineTo(elbowX, elbowY)
+                lineTo(x2, y2)
+            }
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = (size / 8f * 0.13f).coerceAtLeast(7f)
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = shaft
+            paint.alpha = 85
+            canvas.drawPath(route, paint)
+            paint.strokeWidth = shaft * 0.72f
             paint.alpha = 220
-            canvas.drawLine(x1, y1, endX, endY, paint)
-            val path = Path().apply {
+            canvas.drawPath(route, paint)
+            val tip = Path().apply {
                 moveTo(x2, y2)
-                lineTo(x2 - ux * head - uy * head * 0.65f, y2 - uy * head + ux * head * 0.65f)
-                lineTo(x2 - ux * head + uy * head * 0.65f, y2 - uy * head - ux * head * 0.65f)
+                lineTo(x2 - ux * head - uy * head * 0.62f, y2 - uy * head + ux * head * 0.62f)
+                lineTo(x2 - ux * head + uy * head * 0.62f, y2 - uy * head - ux * head * 0.62f)
                 close()
             }
             paint.style = Paint.Style.FILL
-            canvas.drawPath(path, paint)
-            paint.alpha = 255
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = (size / 8f * 0.06f).coerceAtLeast(4f)
-            canvas.drawCircle(x1, y1, head * 0.42f, paint)
+            paint.alpha = 225
+            canvas.drawPath(tip, paint)
         }
     }
 

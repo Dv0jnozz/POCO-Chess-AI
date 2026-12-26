@@ -232,13 +232,6 @@ class ScreenCaptureService : Service() {
                                     Log.w(TAG, "Recognition rejected; retrying with fresh geometry: ${pieceRecognizer.lastFailureReason}")
                                     publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Повторяю попытку.")
                                 } else {
-                                    previousBoardFingerprint = fingerprint
-                                    lastFailedFingerprint = null
-                                    if (Settings.canDrawOverlays(this)) {
-                                        startService(Intent(this, OverlayService::class.java).apply {
-                                            action = OverlayService.ACTION_CLEAR_ARROW
-                                        })
-                                    }
                                     lastPiecePlacement = recognized.piecePlacement;
                                 stablePlacementFrames = 1
                                 Log.i(TAG, "Recognized changed board: confidence=${recognized.confidence}, playerColor=${recognized.playerColor}, placement=${recognized.piecePlacement}")
@@ -246,6 +239,19 @@ class ScreenCaptureService : Service() {
                                     .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
                                 gameStateTracker.setPlayerColor(selectedColor)
                                 val update = gameStateTracker.observe(recognized)
+                                if (update.accepted) {
+                                    previousBoardFingerprint = fingerprint
+                                    lastFailedFingerprint = null
+                                    if (Settings.canDrawOverlays(this)) {
+                                        startService(Intent(this, OverlayService::class.java).apply {
+                                            action = OverlayService.ACTION_CLEAR_ARROW
+                                        })
+                                    }
+                                } else {
+                                    lastFailedFingerprint = fingerprint
+                                    lastRecognitionAttemptAt = SystemClock.elapsedRealtime()
+                                    Log.w(TAG, "Position transition rejected; retrying same frame: ${update.message}")
+                                }
                                 Log.i(TAG, update.message)
                                 publishOverlayStatus(
                                     if (update.analysisFen != null) "ПОЗИЦИЯ РАСПОЗНАНА" else "ПОЗИЦИЯ ОТСЛЕЖИВАЕТСЯ",

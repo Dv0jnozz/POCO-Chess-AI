@@ -9,6 +9,7 @@ class LiveGameStateTracker {
     data class Update(
         val analysisFen: String?,
         val message: String,
+        val accepted: Boolean = true,
     )
 
     private var previous: CharArray? = null
@@ -53,17 +54,14 @@ class LiveGameStateTracker {
         val emptyingSquares = changed.filter { old[it] != '.' && current[it] == '.' }
         val movingDestinations = changed.filter { current[it] != '.' && current[it] != old[it] }
         val expectedMover = sideToMove
-        val sources = when {
-            expectedMover != null -> emptyingSquares.filter {
-                (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover
-            }
-            else -> {
-                val matching = emptyingSquares.filter { source ->
-                    movingDestinations.any { destination -> current[destination] == old[source] }
-                }
-                if (matching.isNotEmpty()) matching else emptyingSquares
-            }
+        val matchingSources = emptyingSquares.filter { source ->
+            movingDestinations.any { destination -> current[destination] == old[source] }
         }
+        val fallbackSources = if (matchingSources.isNotEmpty()) matchingSources else emptyingSquares
+        val expectedSources = if (expectedMover != null) {
+            fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
+        } else emptyList()
+        val sources = expectedSources.ifEmpty { fallbackSources }
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
@@ -72,32 +70,33 @@ class LiveGameStateTracker {
         // square, so source selection is constrained by side-to-move or by
         // matching the moved piece at its destination.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
-            previous = current
-            sideToMove = null
-            enPassant = "-"
-            return Update(null, "Изменилось несколько клеток: жду следующего устойчивого хода")
+            return Update(null, "Переход позиции неоднозначен; повторяю распознавание", accepted = false)
         }
 
-        if (sideToMove != null && sideToMove != mover) {
-            // At least one transition was missed. Re-synchronize from the
-            // next observed move instead of passing a possibly wrong FEN.
-            previous = current
-            sideToMove = null
+        val missedTransition = sideToMove != null && sideToMove != mover
+        if (missedTransition) {
+            // A capture frame was missed. Trust the detected mover and discard
+            // historical rights that can no longer be reconstructed safely.
+            castling = "-"
             enPassant = "-"
-            return Update(null, "Пропущен переход позиции: повторная синхронизация")
+            halfmove = 0
+            if (mover == 'b') fullmove++
+        } else {
+            updateCastlingRights(old, current)
+            enPassant = findEnPassantTarget(old, current, sources)
+            val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
+                emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
+            val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
+            halfmove = if (pawnMove || capture) 0 else halfmove + 1
+            if (mover == 'b') fullmove++
         }
 
-        val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
-            emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
-        val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
-        updateCastlingRights(old, current)
-        enPassant = findEnPassantTarget(old, current, sources)
-        halfmove = if (pawnMove || capture) 0 else halfmove + 1
-        if (mover == 'b') fullmove++
         sideToMove = if (mover == 'w') 'b' else 'w'
         previous = current
-
-        return maybeAnalyze(recognition.piecePlacement, "Ход распознан; очередь $sideToMove")
+        val syncMessage = if (missedTransition) {
+            "Очередь восстановлена после пропущенного кадра; сейчас ход $sideToMove"
+        } else "Ход распознан; очередь $sideToMove"
+        return maybeAnalyze(recognition.piecePlacement, syncMessage)
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {
