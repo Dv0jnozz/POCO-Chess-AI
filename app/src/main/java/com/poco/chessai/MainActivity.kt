@@ -21,8 +21,6 @@ import com.poco.chessai.overlay.OverlayService
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private var showOverlayAfterPermission = false
-    private lateinit var whiteSideButton: Button
-    private lateinit var blackSideButton: Button
 
     private val bg = Color.rgb(12, 18, 30)
     private val card = Color.rgb(24, 34, 51)
@@ -62,21 +60,6 @@ class MainActivity : Activity() {
         content.addView(sectionTitle("СОСТОЯНИЕ"), params(bottom = 8))
         content.addView(status, params(bottom = 18))
 
-        val sideCard = cardLayout()
-        sideCard.addView(sectionTitle("МОЯ СТОРОНА"), params(bottom = 8))
-        sideCard.addView(bodyText("Выбери цвет своих фигур. Приложение будет ждать очередь именно этой стороны."), params(bottom = 10))
-        val sideRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        whiteSideButton = secondaryButton("♔  Белые") { savePlayerColor('w') }
-        blackSideButton = secondaryButton("♚  Чёрные") { savePlayerColor('b') }
-        sideRow.addView(whiteSideButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
-        sideRow.addView(blackSideButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
-        sideCard.addView(sideRow)
-        content.addView(sideCard, params(bottom = 14))
-        refreshPlayerColorButtons()
-
         val captureCard = cardLayout()
         captureCard.addView(sectionTitle("ТРАНСЛЯЦИЯ ЭКРАНА"), params(bottom = 5))
         captureCard.addView(bodyText("Захват экрана распознаёт доску и фигуры на устройстве. После подтверждения устойчивой позиции приложение отслеживает ход и запускает Stockfish для твоей стороны."), params(bottom = 12))
@@ -111,22 +94,6 @@ class MainActivity : Activity() {
             addView(content)
         }
         setContentView(scroll)
-    }
-
-    private fun savePlayerColor(color: Char) {
-        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString(KEY_PLAYER_COLOR, color.toString()).apply()
-        refreshPlayerColorButtons()
-        status.text = if (color == 'w') "Выбрана игра белыми." else "Выбрана игра чёрными."
-    }
-
-    private fun refreshPlayerColorButtons() {
-        val selected = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_PLAYER_COLOR, "w")
-        val selectedBackground = rounded(accent, 13)
-        val normalBackground = rounded(Color.rgb(43, 57, 77), 13)
-        whiteSideButton.background = if (selected == "w") selectedBackground else normalBackground
-        blackSideButton.background = if (selected == "b") selectedBackground else normalBackground
-        whiteSideButton.setTextColor(if (selected == "w") Color.rgb(8, 24, 35) else textMain)
-        blackSideButton.setTextColor(if (selected == "b") Color.rgb(8, 24, 35) else textMain)
     }
 
     private fun enableOverlay() {
