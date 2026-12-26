@@ -94,7 +94,7 @@ class LiveGameStateTracker {
         sideToMove = if (mover == 'w') 'b' else 'w'
         previous = current
         val syncMessage = if (missedTransition) {
-            "Очередь восстановлена после пропущенного кадра; сейчас ход $sideToMove"
+            "Очередь восстановлена после пропущенного кадра; очередь $sideToMove"
         } else "Ход распознан; очередь $sideToMove"
         return maybeAnalyze(recognition.piecePlacement, syncMessage)
     }
