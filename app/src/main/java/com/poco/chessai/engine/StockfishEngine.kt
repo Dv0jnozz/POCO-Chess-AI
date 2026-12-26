@@ -33,8 +33,13 @@ class StockfishEngine(private val binary: File) {
             // issuing a new position to the same UCI process.
             if (searchActive) {
                 writer.write("stop"); writer.newLine(); writer.flush()
-                drainUntilBestMove(1500L, allowMissing = true)
+                val stopped = drainUntilBestMove(2500L, allowMissing = true)
                 searchActive = false
+                if (!stopped) {
+                    // Never send a new position while the previous UCI search may still run.
+                    restart()
+                    ensureStarted()
+                }
             }
 
             writer.write("position fen $fen"); writer.newLine()
@@ -63,10 +68,15 @@ class StockfishEngine(private val binary: File) {
             restart()
             error("Тайм-аут анализа Stockfish")
         } catch (interrupted: InterruptedException) {
-            // Stop the active search before allowing the next queued request.
+            // InterruptedException clears the flag, but poll() can throw after another
+            // interrupt. Explicitly clear it while draining the UCI stop response.
+            Thread.interrupted()
             runCatching { writer.write("stop"); writer.newLine(); writer.flush() }
-            runCatching { drainUntilBestMove(2500L, allowMissing = true) }
+            val stopped = runCatching {
+                drainUntilBestMove(2500L, allowMissing = true)
+            }.getOrDefault(false)
             searchActive = false
+            if (!stopped) restart()
             Thread.currentThread().interrupt()
             throw interrupted
         } catch (failure: Exception) {
@@ -117,13 +127,14 @@ class StockfishEngine(private val binary: File) {
         error("Stockfish не ответил: $token")
     }
 
-    private fun drainUntilBestMove(timeoutMs: Long, allowMissing: Boolean) {
+    private fun drainUntilBestMove(timeoutMs: Long, allowMissing: Boolean): Boolean {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (System.nanoTime() < deadline) {
             val line = lines.poll(100, TimeUnit.MILLISECONDS) ?: continue
-            if (line.startsWith("bestmove ")) return
+            if (line.startsWith("bestmove ")) return true
         }
         if (!allowMissing) error("Stockfish не завершил поиск")
+        return false
     }
 
     @Synchronized
