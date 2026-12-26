@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (showOverlayAfterPermission && Settings.canDrawOverlays(this)) {
             showOverlayAfterPermission = false
-            startService(Intent(this, OverlayService::class.java))
+            startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_OPEN))
             status.text = "✓ Плавающая панель разрешена и включена."
         }
     }
