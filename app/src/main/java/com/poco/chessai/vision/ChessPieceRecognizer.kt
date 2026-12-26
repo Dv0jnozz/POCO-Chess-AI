@@ -31,6 +31,10 @@ class ChessPieceRecognizer(context: Context) {
             // Limit parallel allocations for this large vision model on mobile.
             options.setIntraOpNumThreads(2)
             options.setInterOpNumThreads(1)
+            options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+            options.setLogSeverityLevel(0)
+            options.setLogVerbosityLevel(1)
             environment.createSession(bytes, options)
         }
     }
