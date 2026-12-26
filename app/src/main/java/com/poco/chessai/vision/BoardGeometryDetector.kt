@@ -5,14 +5,15 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Finds an axis-aligned 8x8 chessboard by looking for the alternating square
- * color pattern. It does not depend on the opponent type or chess app.
+ * Fast, scale-aware board locator for portrait phone captures.
  *
- * This is a geometry stage only: it does not identify pieces or infer a FEN.
+ * The first target device has a 1220x2712 display. Frames are reduced before
+ * detection, so the board normally spans most of the analysis bitmap width.
+ * Search is coarse-to-fine to avoid an expensive exhaustive pixel scan.
  */
 class BoardGeometryDetector(
-    private val minSquarePixels: Int = 24,
-    private val scanStepPixels: Int = 6,
+    private val minBoardWidthRatio: Float = 0.72f,
+    private val coarseStep: Int = 5,
 ) {
     data class BoardBounds(
         val left: Int,
@@ -24,14 +25,20 @@ class BoardGeometryDetector(
         val bottom: Int get() = top + squareSize * 8
     }
 
+    private data class Candidate(val left: Int, val top: Int, val square: Int, val score: Double)
+
     fun detect(bitmap: Bitmap): BoardBounds? {
-        if (bitmap.width < minSquarePixels * 8 || bitmap.height < minSquarePixels * 8) return null
+        if (bitmap.width < 160 || bitmap.height < 160) return null
 
         val maxSquare = min(bitmap.width, bitmap.height) / 8
-        val minSquare = min(minSquarePixels, maxSquare)
-        var best: BoardBounds? = null
-        var bestScore = 0.0
+        val minSquare = max(18, (maxSquare * minBoardWidthRatio).toInt())
+        if (maxSquare < minSquare) return null
 
+        // Read pixels once. Bitmap.getPixel() inside the candidate loop is too slow.
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+
+        var best = Candidate(0, 0, maxSquare, 0.0)
         var square = maxSquare
         while (square >= minSquare) {
             val maxLeft = bitmap.width - square * 8
@@ -40,24 +47,43 @@ class BoardGeometryDetector(
             while (top <= maxTop) {
                 var left = 0
                 while (left <= maxLeft) {
-                    val score = checkerScore(bitmap, left, top, square)
-                    if (score > bestScore) {
-                        bestScore = score
-                        best = BoardBounds(left, top, square, score.coerceIn(0.0, 1.0).toFloat())
-                    }
-                    left += scanStepPixels
+                    val score = checkerScore(pixels, bitmap.width, left, top, square)
+                    if (score > best.score) best = Candidate(left, top, square, score)
+                    left += coarseStep
                 }
-                top += scanStepPixels
+                top += coarseStep
             }
-            square -= max(2, scanStepPixels / 2)
+            square -= 2
         }
-        return best?.takeIf { it.confidence >= MIN_CONFIDENCE }
+
+        // Refine around the strongest coarse candidate at single-pixel precision.
+        var refined = best
+        for (size in (best.square - 2).coerceAtLeast(minSquare)..(best.square + 2).coerceAtMost(maxSquare)) {
+            val maxLeft = bitmap.width - size * 8
+            val maxTop = bitmap.height - size * 8
+            for (top in (best.top - coarseStep).coerceAtLeast(0)..(best.top + coarseStep).coerceAtMost(maxTop)) {
+                for (left in (best.left - coarseStep).coerceAtLeast(0)..(best.left + coarseStep).coerceAtMost(maxLeft)) {
+                    val score = checkerScore(pixels, bitmap.width, left, top, size)
+                    if (score > refined.score) refined = Candidate(left, top, size, score)
+                }
+            }
+        }
+
+        return refined.takeIf { it.score >= MIN_CONFIDENCE }?.let {
+            BoardBounds(it.left, it.top, it.square, it.score.coerceIn(0.0, 1.0).toFloat())
+        }
     }
 
-    private fun checkerScore(bitmap: Bitmap, left: Int, top: Int, square: Int): Double {
-        // Four samples per cell, away from the piece silhouette and square borders.
-        val offsets = floatArrayOf(0.18f, 0.82f)
-        val cells = DoubleArray(64 * 3)
+    private fun checkerScore(
+        pixels: IntArray,
+        stride: Int,
+        left: Int,
+        top: Int,
+        square: Int,
+    ): Double {
+        // Sample four inner corners of every cell, away from borders and piece centers.
+        val offsets = intArrayOf(18, 82)
+        val cellColors = DoubleArray(64 * 3)
         var index = 0
         for (row in 0 until 8) {
             for (col in 0 until 8) {
@@ -65,51 +91,46 @@ class BoardGeometryDetector(
                 var green = 0.0
                 var blue = 0.0
                 for (oy in offsets) for (ox in offsets) {
-                    val x = (left + (col + ox) * square).toInt().coerceIn(0, bitmap.width - 1)
-                    val y = (top + (row + oy) * square).toInt().coerceIn(0, bitmap.height - 1)
-                    val pixel = bitmap.getPixel(x, y)
-                    red += (pixel shr 16 and 0xff).toDouble()
-                    green += (pixel shr 8 and 0xff).toDouble()
+                    val x = left + col * square + square * ox / 100
+                    val y = top + row * square + square * oy / 100
+                    val pixel = pixels[y * stride + x]
+                    red += (pixel ushr 16 and 0xff).toDouble()
+                    green += (pixel ushr 8 and 0xff).toDouble()
                     blue += (pixel and 0xff).toDouble()
                 }
-                cells[index++] = red / 4.0
-                cells[index++] = green / 4.0
-                cells[index++] = blue / 4.0
+                cellColors[index++] = red / 4.0
+                cellColors[index++] = green / 4.0
+                cellColors[index++] = blue / 4.0
             }
         }
 
         val sums = Array(2) { DoubleArray(3) }
-        val counts = IntArray(2)
         for (cell in 0 until 64) {
             val parity = ((cell / 8) + (cell % 8)) and 1
-            counts[parity]++
-            for (channel in 0..2) sums[parity][channel] += cells[cell * 3 + channel]
+            for (channel in 0..2) sums[parity][channel] += cellColors[cell * 3 + channel]
         }
-        val means = Array(2) { parity ->
-            DoubleArray(3) { channel -> sums[parity][channel] / counts[parity] }
-        }
+        val means = Array(2) { parity -> DoubleArray(3) { channel -> sums[parity][channel] / 32.0 } }
 
-        var between = 0.0
+        var separation = 0.0
         for (channel in 0..2) {
             val delta = means[0][channel] - means[1][channel]
-            between += delta * delta
+            separation += delta * delta
         }
+        separation /= 3.0
 
         var within = 0.0
         for (cell in 0 until 64) {
             val parity = ((cell / 8) + (cell % 8)) and 1
             for (channel in 0..2) {
-                val delta = cells[cell * 3 + channel] - means[parity][channel]
+                val delta = cellColors[cell * 3 + channel] - means[parity][channel]
                 within += delta * delta
             }
         }
-        within /= 64.0
-        val separation = between / 3.0
-        // Normalize to 0..1. The threshold rejects flat backgrounds and weak patterns.
+        within /= 192.0
         return separation / (separation + within + 900.0)
     }
 
     companion object {
-        private const val MIN_CONFIDENCE = 0.16
+        private const val MIN_CONFIDENCE = 0.12
     }
 }
