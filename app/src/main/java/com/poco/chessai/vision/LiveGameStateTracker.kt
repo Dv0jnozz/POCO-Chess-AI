@@ -158,12 +158,13 @@ class LiveGameStateTracker {
 
         // Require the complete transition to match one legal chess move.
         // This validates captures, castling, en-passant and promotion as well.
+        val validationEnPassant = if (sideToMove != null && sideToMove != mover) "-" else enPassant
         val validatedUciMove = LegalMoveTransitionValidator.findLegalMove(
             oldPlacement = placementFromBoard(old),
             currentPlacement = recognition.piecePlacement,
             mover = mover,
             castling = castling,
-            enPassant = enPassant,
+            enPassant = validationEnPassant,
             halfmove = halfmove,
             fullmove = fullmove,
             sourceSquares = sources.toSet(),
