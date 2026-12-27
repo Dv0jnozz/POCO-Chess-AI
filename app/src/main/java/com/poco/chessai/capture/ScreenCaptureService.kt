@@ -244,7 +244,7 @@ class ScreenCaptureService : Service() {
                                     .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
                                 gameStateTracker.setPlayerColor(selectedColor)
                                 val highlightedSquares = detectYellowHighlightedSquares(boardBitmap)
-                                val update = gameStateTracker.observe(recognized, highlightedSquares)
+                                val update = gameStateTracker.observe(recognized, highlightedSquares, selectedColor)
                                 Log.i(TAG, "Yellow last-move squares=${highlightedSquares.sorted()}")
                                 if (update.accepted) {
                                     previousBoardFingerprint = fingerprint
