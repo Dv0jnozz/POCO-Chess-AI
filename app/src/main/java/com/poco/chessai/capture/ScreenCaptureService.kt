@@ -48,6 +48,7 @@ class ScreenCaptureService : Service() {
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
     private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
+    @Volatile private var lastBoardOrientation: Char? = null
     private var stablePlacementFrames = 0
     @Volatile private var lastAnalysisAt = 0L
 
@@ -246,7 +247,8 @@ class ScreenCaptureService : Service() {
                                 val highlightedSquares = detectYellowHighlightedSquares(boardBitmap)
                                 // Player side and on-screen board orientation are different facts:
                                 // Chess.com may show a white-bottom board even when the player chose Black.
-                                val boardOrientation = recognized.playerColor
+                                recognized.playerColor?.let { lastBoardOrientation = it }
+                                val boardOrientation = lastBoardOrientation
                                 val update = gameStateTracker.observe(recognized, highlightedSquares, boardOrientation)
                                 Log.i(TAG, "Yellow last-move squares=${highlightedSquares.sorted()}")
                                 if (update.accepted) {
@@ -277,7 +279,7 @@ class ScreenCaptureService : Service() {
                                         putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left.toFloat() * width / analysisBitmap.width).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top.toFloat() * height / analysisBitmap.height).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize.toFloat() * 8 * width / analysisBitmap.width).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, recognized.playerColor == 'b')
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, boardOrientation == 'b')
                                     })
                                 }
                             }
