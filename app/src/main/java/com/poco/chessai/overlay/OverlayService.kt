@@ -75,11 +75,14 @@ class OverlayService : Service() {
         }
         if (intent?.action == ACTION_ANALYZE) {
             val fen = intent.getStringExtra(EXTRA_FEN).orEmpty()
+            val positionBaseFen = intent.getStringExtra(EXTRA_POSITION_BASE_FEN).orEmpty().ifBlank { fen }
+            val moveHistory = intent.getStringExtra(EXTRA_MOVE_HISTORY).orEmpty()
+                .split(' ').filter { it.isNotBlank() }
             boardLeft = intent.getIntExtra(EXTRA_BOARD_LEFT, 0)
             boardTop = intent.getIntExtra(EXTRA_BOARD_TOP, 0)
             boardSize = intent.getIntExtra(EXTRA_BOARD_SIZE, 0)
             boardFlipped = intent.getBooleanExtra(EXTRA_BOARD_FLIPPED, false)
-            analyze(fen)
+            analyze(fen, positionBaseFen, moveHistory)
         }
         return START_STICKY
     }
@@ -189,7 +192,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun analyze(fen: String) {
+    private fun analyze(fen: String, positionBaseFen: String, moveHistory: List<String>) {
         val generation = synchronized(analysisLock) {
             analysisGeneration++
             analysisThread?.interrupt()
@@ -198,7 +201,11 @@ class OverlayService : Service() {
         moveView?.text = "…"
         val worker = Thread({
             try {
-                val result = stockfish.analyze(fen)
+                val result = stockfish.analyze(
+                    fen,
+                    positionBaseFen = positionBaseFen,
+                    moves = moveHistory
+                )
                 runOnMain {
                     if (generation == analysisGeneration) {
                         moveView?.text = formatMove(result.bestMove)
@@ -372,6 +379,8 @@ class OverlayService : Service() {
         const val EXTRA_STATUS = "status"
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_FEN = "fen"
+        const val EXTRA_POSITION_BASE_FEN = "position_base_fen"
+        const val EXTRA_MOVE_HISTORY = "move_history"
         const val EXTRA_BOARD_LEFT = "board_left"
         const val EXTRA_BOARD_TOP = "board_top"
         const val EXTRA_BOARD_SIZE = "board_size"
