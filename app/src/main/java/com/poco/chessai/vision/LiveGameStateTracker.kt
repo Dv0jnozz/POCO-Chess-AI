@@ -16,6 +16,8 @@ class LiveGameStateTracker {
         val analysisFen: String?,
         val message: String,
         val accepted: Boolean = true,
+        val positionBaseFen: String? = null,
+        val moves: List<String> = emptyList(),
     )
 
     private var previous: CharArray? = null
@@ -28,6 +30,8 @@ class LiveGameStateTracker {
     private var lastAnalyzedFen: String? = null
     private var rejectedPlacement: String? = null
     private var rejectedPlacementCount = 0
+    private var historyBaseFen: String? = null
+    private val observedMoves = mutableListOf<String>()
 
     @Synchronized
     fun setPlayerColor(color: Char) {
@@ -88,6 +92,8 @@ class LiveGameStateTracker {
                 // recognition cycle with an unchanged position.
                 sideToMove = hintedTurn
             }
+            historyBaseFen = buildFen(recognition.piecePlacement)
+            observedMoves.clear()
             return maybeAnalyze(
                 recognition.piecePlacement,
                 if (hintedTurn != null && recognition.piecePlacement != START_PLACEMENT)
@@ -130,6 +136,8 @@ class LiveGameStateTracker {
                 enPassant = "-"
                 halfmove = 0
                 lastAnalyzedFen = null
+                historyBaseFen = buildFen(recognition.piecePlacement)
+                observedMoves.clear()
                 return maybeAnalyze(
                     recognition.piecePlacement,
                     "Очередь определена по подсветке последнего хода Chess.com; очередь $sideToMove"
@@ -156,8 +164,15 @@ class LiveGameStateTracker {
             if (mover == 'b') fullmove++
         }
 
+        val uciMove = buildUciMove(old, current, sources, movingDestinations)
         sideToMove = if (mover == 'w') 'b' else 'w'
         previous = current
+        if (uciMove != null && historyBaseFen != null) {
+            observedMoves += uciMove
+        } else {
+            historyBaseFen = buildFen(recognition.piecePlacement)
+            observedMoves.clear()
+        }
         val syncMessage = if (missedTransition) {
             "Очередь восстановлена после пропущенного кадра; очередь $sideToMove"
         } else "Ход распознан; очередь $sideToMove"
@@ -185,6 +200,8 @@ class LiveGameStateTracker {
         enPassant = "-"
         halfmove = 0
         lastAnalyzedFen = null
+        historyBaseFen = buildFen(placement)
+        observedMoves.clear()
         rejectedPlacement = null
         rejectedPlacementCount = 0
         return maybeAnalyze(
@@ -199,10 +216,52 @@ class LiveGameStateTracker {
         if (ownColor == null || turn == null || ownColor != turn) {
             return Update(null, "$message; ожидаю ход своей стороны")
         }
-        val fen = "$placement $turn $castling $enPassant $halfmove $fullmove"
+        val fen = buildFen(placement)
         if (fen == lastAnalyzedFen) return Update(null, message)
         lastAnalyzedFen = fen
-        return Update(fen, "$message; передаю позицию Stockfish")
+        return Update(
+            fen,
+            "$message; передаю позицию Stockfish",
+            positionBaseFen = historyBaseFen ?: fen,
+            moves = observedMoves.toList()
+        )
+    }
+
+    private fun buildFen(placement: String): String {
+        val turn = sideToMove ?: 'w'
+        return "$placement $turn $castling $enPassant $halfmove $fullmove"
+    }
+
+    /** Convert a stable board transition to UCI so Stockfish can see repetitions. */
+    private fun buildUciMove(
+        old: CharArray,
+        current: CharArray,
+        sources: List<Int>,
+        destinations: List<Int>,
+    ): String? {
+        val source = sources.firstOrNull { old[it] == 'K' || old[it] == 'k' }
+            ?: sources.firstOrNull { from ->
+                destinations.any { to -> current[to] == old[from] }
+            }
+            ?: sources.firstOrNull()
+            ?: return null
+        val piece = old[source]
+        val destination = destinations.firstOrNull { current[it] == piece }
+            ?: destinations.firstOrNull()
+            ?: return null
+        val fromName = squareName(source)
+        val toName = squareName(destination)
+        val promotion = if ((piece == 'P' || piece == 'p') &&
+            current[destination].lowercaseChar() in "qrbn") {
+            current[destination].lowercaseChar().toString()
+        } else ""
+        return fromName + toName + promotion
+    }
+
+    private fun squareName(index: Int): String {
+        val file = ('a'.code + index % 8).toChar()
+        val rank = ('8'.code - index / 8).toChar()
+        return "$file$rank"
     }
 
     private fun updateCastlingRights(old: CharArray, current: CharArray) {
