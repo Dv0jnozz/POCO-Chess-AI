@@ -6,12 +6,6 @@ package com.poco.chessai.vision
  * sent to Stockfish until a subsequent single move is observed.
  */
 class LiveGameStateTracker {
-    private object LogTurnHint {
-        fun record(mover: Char, next: Char) {
-            android.util.Log.i("ChessTurnTracker", "Yellow last-move hint: mover=$mover, next=$next")
-        }
-    }
-
     data class Update(
         val analysisFen: String?,
         val message: String,
@@ -74,7 +68,6 @@ class LiveGameStateTracker {
                 val mover = if (destinationPiece.isUpperCase()) 'w' else 'b'
                 val inferredTurn = if (mover == 'w') 'b' else 'w'
                 hintedTurn = inferredTurn
-                LogTurnHint.record(mover, inferredTurn)
             }
         }
         if (old == null || old.contentEquals(current)) {
