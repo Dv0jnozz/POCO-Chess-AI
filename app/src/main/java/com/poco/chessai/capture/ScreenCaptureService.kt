@@ -254,7 +254,9 @@ class ScreenCaptureService : Service() {
                                 val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
                                     .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
                                 gameStateTracker.setPlayerColor(selectedColor)
-                                val update = gameStateTracker.observe(recognized)
+                                val highlightedSquares = detectYellowHighlightedSquares(boardBitmap)
+                                val update = gameStateTracker.observe(recognized, highlightedSquares)
+                                Log.i(TAG, "Yellow last-move squares=${highlightedSquares.sorted()}")
                                 if (update.accepted) {
                                     previousBoardFingerprint = fingerprint
                                     lastFailedFingerprint = null
@@ -301,6 +303,43 @@ class ScreenCaptureService : Service() {
         }
     }
 
+
+    /**
+     * Chess.com paints the origin and destination squares of the last move
+     * bright yellow. Sample a grid inside each square, away from borders;
+     * require several yellow samples so yellow piece details alone do not
+     * mark a square. Returns screen-order square indices (a8=0 ... h1=63).
+     */
+    private fun detectYellowHighlightedSquares(bitmap: Bitmap): Set<Int> {
+        val result = mutableSetOf<Int>()
+        for (row in 0 until 8) {
+            for (file in 0 until 8) {
+                var yellowSamples = 0
+                var samples = 0
+                for (gy in 0 until 5) {
+                    for (gx in 0 until 5) {
+                        val px = ((file + (gx + 1f) / 6f) * bitmap.width / 8f)
+                            .toInt().coerceIn(0, bitmap.width - 1)
+                        val py = ((row + (gy + 1f) / 6f) * bitmap.height / 8f)
+                            .toInt().coerceIn(0, bitmap.height - 1)
+                        val pixel = bitmap.getPixel(px, py)
+                        val red = pixel ushr 16 and 0xff
+                        val green = pixel ushr 8 and 0xff
+                        val blue = pixel and 0xff
+                        // Broad RGB gate for the lime/yellow last-move tint.
+                        if (red >= 165 && green >= 145 && blue <= 150 &&
+                            red - blue >= 45 && green - blue >= 35
+                        ) yellowSamples++
+                        samples++
+                    }
+                }
+                if (yellowSamples >= 7 && yellowSamples * 100 / samples >= 28) {
+                    result += row * 8 + file
+                }
+            }
+        }
+        return if (result.size == 2) result else emptySet()
+    }
 
     /**
      * Sample every square independently. A coarse 24x24 grid can miss a piece
