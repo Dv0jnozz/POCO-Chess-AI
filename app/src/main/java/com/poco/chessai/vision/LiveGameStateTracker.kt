@@ -6,6 +6,12 @@ package com.poco.chessai.vision
  * sent to Stockfish until a subsequent single move is observed.
  */
 class LiveGameStateTracker {
+    private object LogTurnHint {
+        fun record(mover: Char, next: Char) {
+            android.util.Log.i("ChessTurnTracker", "Yellow last-move hint: mover=$mover, next=$next")
+        }
+    }
+
     data class Update(
         val analysisFen: String?,
         val message: String,
@@ -37,10 +43,35 @@ class LiveGameStateTracker {
     }
 
     @Synchronized
-    fun observe(recognition: ChessPieceRecognizer.Result): Update {
+    fun observe(
+        recognition: ChessPieceRecognizer.Result,
+        highlightedSquares: Set<Int> = emptySet(),
+    ): Update {
         if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
             ?: return Update(null, "Некорректная расстановка фигур")
+
+        // Chess.com marks the last move with two yellow squares. When exactly
+        // one is now empty and the other contains a piece, the destination
+        // piece identifies the mover and therefore the next side to move.
+        val normalizedHighlights = if (recognition.playerColor == 'b') {
+            highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
+        } else highlightedSquares
+        if (normalizedHighlights.size == 2) {
+            val empty = normalizedHighlights.filter { current[it] == '.' }
+            val occupied = normalizedHighlights.filter { current[it] != '.' }
+            if (empty.size == 1 && occupied.size == 1) {
+                val destinationPiece = current[occupied.single()]
+                val mover = if (destinationPiece.isUpperCase()) 'w' else 'b'
+                val inferredTurn = if (mover == 'w') 'b' else 'w'
+                if (sideToMove != inferredTurn) {
+                    sideToMove = inferredTurn
+                    // If the board placement did not change, the highlight can
+                    // still repair a stale turn and trigger analysis below.
+                    LogTurnHint.record(mover, inferredTurn)
+                }
+            }
+        }
 
         val old = previous
         if (old == null) {
