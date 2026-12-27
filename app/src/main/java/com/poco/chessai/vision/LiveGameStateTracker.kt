@@ -165,7 +165,7 @@ class LiveGameStateTracker {
 
         // Require the complete transition to match one legal chess move.
         // This validates captures, castling, en-passant and promotion as well.
-        val uciMove = LegalMoveTransitionValidator.findLegalMove(
+        val validatedUciMove = LegalMoveTransitionValidator.findLegalMove(
             oldPlacement = placementFromBoard(old),
             currentPlacement = recognition.piecePlacement,
             mover = mover,
@@ -175,11 +175,33 @@ class LiveGameStateTracker {
             fullmove = fullmove,
             sourceSquares = sources.toSet(),
             destinationSquares = effectiveDestinations.toSet(),
-        ) ?: return rejectOrResync(
-            recognition.piecePlacement,
-            current,
-            "Изменение не совпало с легальным шахматным ходом"
         )
+        if (validatedUciMove == null) {
+            if (hintIsCurrentTransition && hintedTurn != null) {
+                // More than one ply may have happened between captured frames.
+                // The current yellow marker identifies the latest move, so
+                // rebase on the fully recognized board instead of inventing
+                // an incomplete UCI history from the changed squares.
+                previous = current
+                sideToMove = hintedTurn
+                castling = "-"
+                enPassant = "-"
+                halfmove = 0
+                lastAnalyzedFen = null
+                historyBaseFen = buildFen(recognition.piecePlacement)
+                observedMoves.clear()
+                return maybeAnalyze(
+                    recognition.piecePlacement,
+                    "Очередь восстановлена по последнему ходу Chess.com; очередь $sideToMove"
+                )
+            }
+            return rejectOrResync(
+                recognition.piecePlacement,
+                current,
+                "Изменение не совпало с легальным шахматным ходом"
+            )
+        }
+        val uciMove = validatedUciMove
 
         val missedTransition = sideToMove != null && sideToMove != mover
         if (missedTransition) {
