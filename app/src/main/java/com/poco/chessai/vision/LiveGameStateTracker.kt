@@ -30,6 +30,13 @@ class LiveGameStateTracker {
     }
 
     @Synchronized
+    fun isWaitingForPlayerMove(): Boolean {
+        val ownColor = playerColor ?: return false
+        val turn = sideToMove ?: return false
+        return ownColor != turn
+    }
+
+    @Synchronized
     fun observe(recognition: ChessPieceRecognizer.Result): Update {
         if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
