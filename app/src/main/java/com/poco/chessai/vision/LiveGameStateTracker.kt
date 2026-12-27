@@ -191,23 +191,20 @@ class LiveGameStateTracker {
         }
 
         // Two identical recognitions confirm that the old baseline is stale.
-        // Rebase the board and resume analysis for the configured player instead
-        // of leaving sideToMove=null forever on an unchanged position. This is
-        // a recovery baseline: castling/en-passant history is intentionally lost.
+        // We can safely rebase the board, but cannot infer whose turn it is
+        // from piece placement alone. Do not invent a turn and send a wrong FEN:
+        // wait for the next observed move or a Chess.com yellow-square hint.
         previous = current
-        sideToMove = playerColor
+        sideToMove = null
         castling = "-"
         enPassant = "-"
         halfmove = 0
         lastAnalyzedFen = null
-        historyBaseFen = buildFen(placement)
+        historyBaseFen = null
         observedMoves.clear()
         rejectedPlacement = null
         rejectedPlacementCount = 0
-        return maybeAnalyze(
-            placement,
-            "Позиция синхронизирована заново; восстановлена очередь выбранной стороны"
-        )
+        return Update(null, "Позиция синхронизирована; определяю очередь по следующему ходу")
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {
