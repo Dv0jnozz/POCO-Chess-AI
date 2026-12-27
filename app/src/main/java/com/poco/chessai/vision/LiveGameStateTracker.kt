@@ -61,8 +61,8 @@ class LiveGameStateTracker {
         // one is now empty and the other contains a piece, the destination
         // piece identifies the mover and therefore the next side to move.
         var hintedTurn: Char? = null
-        // Screen coordinates follow the player's board orientation. Use the
-        // explicitly selected side rather than a fragile piece-count guess.
+        // Highlight coordinates follow the actual on-screen board orientation,
+        // which is independent of the side selected by the player.
         val normalizedHighlights = if (boardOrientation == 'b') {
             highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
         } else highlightedSquares
@@ -163,6 +163,24 @@ class LiveGameStateTracker {
             return rejectOrResync(recognition.piecePlacement, current, "Переход позиции неоднозначен")
         }
 
+        // Require the complete transition to match one legal chess move.
+        // This validates captures, castling, en-passant and promotion as well.
+        val uciMove = LegalMoveTransitionValidator.findLegalMove(
+            oldPlacement = placementFromBoard(old),
+            currentPlacement = recognition.piecePlacement,
+            mover = mover,
+            castling = castling,
+            enPassant = enPassant,
+            halfmove = halfmove,
+            fullmove = fullmove,
+            sourceSquares = sources.toSet(),
+            destinationSquares = effectiveDestinations.toSet(),
+        ) ?: return rejectOrResync(
+            recognition.piecePlacement,
+            current,
+            "Изменение не совпало с легальным шахматным ходом"
+        )
+
         val missedTransition = sideToMove != null && sideToMove != mover
         if (missedTransition) {
             // A capture frame was missed. Trust the detected mover and discard
@@ -181,7 +199,6 @@ class LiveGameStateTracker {
             if (mover == 'b') fullmove++
         }
 
-        val uciMove = buildUciMove(old, current, sources, effectiveDestinations)
         sideToMove = if (hintIsCurrentTransition) hintedTurn!! else if (mover == 'w') 'b' else 'w'
         previous = current
         if (!missedTransition && uciMove != null && historyBaseFen != null) {
@@ -249,30 +266,22 @@ class LiveGameStateTracker {
         return "$placement $turn $castling $enPassant $halfmove $fullmove"
     }
 
-    /** Convert a stable board transition to UCI so Stockfish can see repetitions. */
-    private fun buildUciMove(
-        old: CharArray,
-        current: CharArray,
-        sources: List<Int>,
-        destinations: List<Int>,
-    ): String? {
-        val source = sources.firstOrNull { old[it] == 'K' || old[it] == 'k' }
-            ?: sources.firstOrNull { from ->
-                destinations.any { to -> current[to] == old[from] }
+    private fun placementFromBoard(board: CharArray): String = buildString {
+        for (rank in 0 until 8) {
+            var empty = 0
+            for (file in 0 until 8) {
+                val piece = board[rank * 8 + file]
+                if (piece == '.') {
+                    empty++
+                } else {
+                    if (empty > 0) append(empty)
+                    empty = 0
+                    append(piece)
+                }
             }
-            ?: sources.firstOrNull()
-            ?: return null
-        val piece = old[source]
-        val destination = destinations.firstOrNull { current[it] == piece }
-            ?: destinations.firstOrNull()
-            ?: return null
-        val fromName = squareName(source)
-        val toName = squareName(destination)
-        val promotion = if ((piece == 'P' || piece == 'p') &&
-            current[destination].lowercaseChar() in "qrbn") {
-            current[destination].lowercaseChar().toString()
-        } else ""
-        return fromName + toName + promotion
+            if (empty > 0) append(empty)
+            if (rank != 7) append('/')
+        }
     }
 
     private fun squareName(index: Int): String {
