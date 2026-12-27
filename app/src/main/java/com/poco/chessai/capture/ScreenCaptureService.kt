@@ -244,7 +244,10 @@ class ScreenCaptureService : Service() {
                                     .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
                                 gameStateTracker.setPlayerColor(selectedColor)
                                 val highlightedSquares = detectYellowHighlightedSquares(boardBitmap)
-                                val update = gameStateTracker.observe(recognized, highlightedSquares, selectedColor)
+                                // Player side and on-screen board orientation are different facts:
+                                // Chess.com may show a white-bottom board even when the player chose Black.
+                                val boardOrientation = recognized.playerColor
+                                val update = gameStateTracker.observe(recognized, highlightedSquares, boardOrientation)
                                 Log.i(TAG, "Yellow last-move squares=${highlightedSquares.sorted()}")
                                 if (update.accepted) {
                                     previousBoardFingerprint = fingerprint
@@ -274,7 +277,7 @@ class ScreenCaptureService : Service() {
                                         putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left.toFloat() * width / analysisBitmap.width).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top.toFloat() * height / analysisBitmap.height).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize.toFloat() * 8 * width / analysisBitmap.width).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, selectedColor == 'b')
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, recognized.playerColor == 'b')
                                     })
                                 }
                             }
