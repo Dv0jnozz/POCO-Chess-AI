@@ -201,11 +201,26 @@ class OverlayService : Service() {
         moveView?.text = "…"
         val worker = Thread({
             try {
-                val result = stockfish.analyze(
-                    fen,
-                    positionBaseFen = positionBaseFen,
-                    moves = moveHistory
-                )
+                val result = try {
+                    stockfish.analyze(
+                        fen,
+                        positionBaseFen = positionBaseFen,
+                        moves = moveHistory
+                    )
+                } catch (firstFailure: Exception) {
+                    // Startup/native UCI failures can be transient. StockfishEngine
+                    // resets its process after protocol errors, so retry this exact
+                    // position once; never retry a cancelled obsolete analysis.
+                    if (firstFailure is InterruptedException || Thread.currentThread().isInterrupted) {
+                        throw firstFailure
+                    }
+                    android.util.Log.w("ChessAIOverlay", "Retrying analysis once after transient failure", firstFailure)
+                    stockfish.analyze(
+                        fen,
+                        positionBaseFen = positionBaseFen,
+                        moves = moveHistory
+                    )
+                }
                 runOnMain {
                     if (generation == analysisGeneration) {
                         moveView?.text = formatMove(result.bestMove)
