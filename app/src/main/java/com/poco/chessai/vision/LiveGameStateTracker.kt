@@ -50,6 +50,7 @@ class LiveGameStateTracker {
     fun observe(
         recognition: ChessPieceRecognizer.Result,
         highlightedSquares: Set<Int> = emptySet(),
+        boardOrientation: Char? = recognition.playerColor,
     ): Update {
         if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
@@ -60,10 +61,12 @@ class LiveGameStateTracker {
         // one is now empty and the other contains a piece, the destination
         // piece identifies the mover and therefore the next side to move.
         var hintedTurn: Char? = null
-        val normalizedHighlights = if (recognition.playerColor == 'b') {
+        // Screen coordinates follow the player's board orientation. Use the
+        // explicitly selected side rather than a fragile piece-count guess.
+        val normalizedHighlights = if (boardOrientation == 'b') {
             highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
         } else highlightedSquares
-        if (normalizedHighlights.size == 2 && recognition.playerColor != null) {
+        if (normalizedHighlights.size == 2 && boardOrientation != null) {
             val empty = normalizedHighlights.filter { current[it] == '.' }
             val occupied = normalizedHighlights.filter { current[it] != '.' }
             if (empty.size == 1 && occupied.size == 1) {
