@@ -45,6 +45,7 @@ class ScreenCaptureService : Service() {
     private var pendingStableFrames = 0
     private var lastFailedFingerprint: IntArray? = null
     private var lastRecognitionAttemptAt = 0L
+    private var lastWaitingWatchdogAt = 0L
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
     private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
@@ -203,19 +204,34 @@ class ScreenCaptureService : Service() {
                     // then run the expensive neural model once for that stable position.
                     val fingerprint = boardFingerprint(boardBitmap)
                     val previous = previousBoardFingerprint
-                    if (previous != null && fingerprintDistance(fingerprint, previous) <= FINGERPRINT_SAME_THRESHOLD) {
+                    val now = SystemClock.elapsedRealtime()
+                    val fingerprintUnchanged = previous != null &&
+                        fingerprintDistance(fingerprint, previous) <= FINGERPRINT_SAME_THRESHOLD
+                    val waitingWatchdogDue = fingerprintUnchanged &&
+                        gameStateTracker.isWaitingForPlayerMove() &&
+                        now - lastWaitingWatchdogAt >= WAITING_WATCHDOG_INTERVAL_MS
+                    if (fingerprintUnchanged && !waitingWatchdogDue) {
                         pendingBoardFingerprint = null
                         pendingStableFrames = 0
                     } else {
-                        val pending = pendingBoardFingerprint
-                        if (pending != null && fingerprintDistance(fingerprint, pending) <= FINGERPRINT_SAME_THRESHOLD) {
-                            pendingStableFrames++
-                        } else {
+                        if (waitingWatchdogDue) {
+                            // The fast fingerprint can miss a subtle board update. The current
+                            // frame is already stable against the committed baseline, so force
+                            // one neural re-check without running it on every captured frame.
+                            lastWaitingWatchdogAt = now
                             pendingBoardFingerprint = fingerprint
-                            pendingStableFrames = 1
+                            pendingStableFrames = 2
+                            Log.i(TAG, "Waiting watchdog: rechecking a visually unchanged board")
+                        } else {
+                            val pending = pendingBoardFingerprint
+                            if (pending != null && fingerprintDistance(fingerprint, pending) <= FINGERPRINT_SAME_THRESHOLD) {
+                                pendingStableFrames++
+                            } else {
+                                pendingBoardFingerprint = fingerprint
+                                pendingStableFrames = 1
+                            }
                         }
                         if (pendingStableFrames >= 2) {
-                            val now = SystemClock.elapsedRealtime()
                             val sameFailedFrame = lastFailedFingerprint?.let { fingerprintDistance(it, fingerprint) <= FINGERPRINT_SAME_THRESHOLD } == true
                             if (!sameFailedFrame || now - lastRecognitionAttemptAt >= RECOGNITION_RETRY_INTERVAL_MS) {
                                 lastRecognitionAttemptAt = now
@@ -374,6 +390,7 @@ class ScreenCaptureService : Service() {
         private const val TAG = "ChessAIVision"
         private const val ANALYSIS_INTERVAL_MS = 50L
         private const val RECOGNITION_RETRY_INTERVAL_MS = 200L
+        private const val WAITING_WATCHDOG_INTERVAL_MS = 1_500L
         private const val SAMPLES_PER_SQUARE = 5
         private const val FINGERPRINT_SIDE = 8 * SAMPLES_PER_SQUARE
         private const val FINGERPRINT_PIXEL_DELTA = 14
