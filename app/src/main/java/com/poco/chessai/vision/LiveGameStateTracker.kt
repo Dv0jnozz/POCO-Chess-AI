@@ -51,9 +51,11 @@ class LiveGameStateTracker {
         val current = parsePlacement(recognition.piecePlacement)
             ?: return Update(null, "Некорректная расстановка фигур")
 
+        val old = previous
         // Chess.com marks the last move with two yellow squares. When exactly
         // one is now empty and the other contains a piece, the destination
         // piece identifies the mover and therefore the next side to move.
+        var hintedTurn: Char? = null
         val normalizedHighlights = if (recognition.playerColor == 'b') {
             highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
         } else highlightedSquares
@@ -64,16 +66,13 @@ class LiveGameStateTracker {
                 val destinationPiece = current[occupied.single()]
                 val mover = if (destinationPiece.isUpperCase()) 'w' else 'b'
                 val inferredTurn = if (mover == 'w') 'b' else 'w'
-                if (sideToMove != inferredTurn) {
-                    sideToMove = inferredTurn
-                    // If the board placement did not change, the highlight can
-                    // still repair a stale turn and trigger analysis below.
-                    LogTurnHint.record(mover, inferredTurn)
-                }
+                hintedTurn = inferredTurn
+                LogTurnHint.record(mover, inferredTurn)
             }
         }
-
-        val old = previous
+        if (old == null || old.contentEquals(current)) {
+            if (hintedTurn != null) sideToMove = hintedTurn
+        }
         if (old == null) {
             previous = current
             if (recognition.piecePlacement == START_PLACEMENT) {
