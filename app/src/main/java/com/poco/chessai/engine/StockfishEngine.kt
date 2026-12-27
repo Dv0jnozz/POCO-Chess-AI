@@ -40,7 +40,7 @@ class StockfishEngine(private val binary: File) {
             // issuing a new position to the same UCI process.
             if (searchActive) {
                 writer.write("stop"); writer.newLine(); writer.flush()
-                val stopped = drainUntilBestMove(2500L, allowMissing = true)
+                val stopped = drainUntilBestMove(1500L, allowMissing = true)
                 searchActive = false
                 if (!stopped) {
                     // Never send a new position while the previous UCI search may still run.
@@ -64,7 +64,7 @@ class StockfishEngine(private val binary: File) {
 
             var depth = 0
             var evaluation = "—"
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(moveTimeMs + 5000L)
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(moveTimeMs + 2000L)
             while (System.nanoTime() < deadline) {
                 val line = lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 if (line.startsWith("info ")) {
@@ -124,12 +124,12 @@ class StockfishEngine(private val binary: File) {
             } catch (_: Exception) { }
         }, "StockfishOutput").apply { isDaemon = true; start() }
         send("uci")
-        waitForToken("uciok", 10000)
-        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        waitForToken("uciok", 5000)
+        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         send("setoption name Threads value $cpuThreads")
-        send("setoption name Hash value 256")
+        send("setoption name Hash value 128")
         send("isready")
-        waitForToken("readyok", 10000)
+        waitForToken("readyok", 5000)
         configured = true
     }
 
