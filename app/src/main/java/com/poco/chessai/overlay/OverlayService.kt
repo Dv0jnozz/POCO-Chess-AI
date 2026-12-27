@@ -327,6 +327,7 @@ class OverlayService : Service() {
     }
 
     private fun formatMove(move: String): String {
+        if (move == "0000") return "Нет легальных ходов"
         if (move.length < 4) return move
         val from = move.substring(0, 2)
         val to = move.substring(2, 4)
