@@ -211,7 +211,14 @@ class OverlayService : Service() {
                     // Startup/native UCI failures can be transient. StockfishEngine
                     // resets its process after protocol errors, so retry this exact
                     // position once; never retry a cancelled obsolete analysis.
-                    if (firstFailure is InterruptedException || Thread.currentThread().isInterrupted) {
+                    val failureMessage = firstFailure.message.orEmpty()
+                    if (firstFailure is InterruptedException ||
+                        Thread.currentThread().isInterrupted ||
+                        failureMessage.contains("тайм-аут", ignoreCase = true) ||
+                        failureMessage.contains("не ответил", ignoreCase = true)
+                    ) {
+                        // A timeout is already the bounded failure path. Repeating
+                        // the same wait only leaves the user staring at an empty panel.
                         throw firstFailure
                     }
                     android.util.Log.w("ChessAIOverlay", "Retrying analysis once after transient failure", firstFailure)
