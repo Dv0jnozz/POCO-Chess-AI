@@ -63,7 +63,7 @@ class LiveGameStateTracker {
         val normalizedHighlights = if (recognition.playerColor == 'b') {
             highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
         } else highlightedSquares
-        if (normalizedHighlights.size == 2) {
+        if (normalizedHighlights.size == 2 && recognition.playerColor != null) {
             val empty = normalizedHighlights.filter { current[it] == '.' }
             val occupied = normalizedHighlights.filter { current[it] != '.' }
             if (empty.size == 1 && occupied.size == 1) {
