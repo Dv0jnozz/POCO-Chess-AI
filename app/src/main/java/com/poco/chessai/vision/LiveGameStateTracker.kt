@@ -120,12 +120,26 @@ class LiveGameStateTracker {
         val expectedSources = if (expectedMover != null) {
             fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
         } else emptyList()
-        // Normally use the expected side. If a capture frame was missed,
-        // recover the actual mover from the changed squares instead of
-        // rejecting every later position forever.
-        val sources = if (expectedSources.isNotEmpty()) expectedSources else fallbackSources
-        val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
-        val mover = moverColors.singleOrNull()
+
+        // Prefer Chess.com's current last-move marker when it identifies a
+        // source that became empty and a destination that now contains a piece.
+        // This is especially important when the player made an extra move while
+        // the suggested reply was not physically played on the board.
+        val hintedSource = normalizedHighlights.singleOrNull { old[it] != '.' && current[it] == '.' }
+        val hintedDestination = normalizedHighlights.singleOrNull {
+            current[it] != '.' && old[it] != current[it]
+        }
+        val hintIsCurrentTransition = hintedSource != null && hintedDestination != null &&
+            hintedSource in changed && hintedDestination in changed &&
+            hintedTurn != null
+        val sources = if (hintIsCurrentTransition) listOf(hintedSource!!) else
+            if (expectedSources.isNotEmpty()) expectedSources else fallbackSources
+        val effectiveDestinations = if (hintIsCurrentTransition) listOf(hintedDestination!!) else movingDestinations
+        val mover = if (hintIsCurrentTransition) {
+            if (current[hintedDestination!!].isUpperCase()) 'w' else 'b'
+        } else {
+            sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct().singleOrNull()
+        }
 
         // A single move (including castling/en-passant) is recoverable even
         // when the expected side was stale. More than four changed squares
@@ -167,8 +181,8 @@ class LiveGameStateTracker {
             if (mover == 'b') fullmove++
         }
 
-        val uciMove = buildUciMove(old, current, sources, movingDestinations)
-        sideToMove = if (mover == 'w') 'b' else 'w'
+        val uciMove = buildUciMove(old, current, sources, effectiveDestinations)
+        sideToMove = if (hintIsCurrentTransition) hintedTurn!! else if (mover == 'w') 'b' else 'w'
         previous = current
         if (!missedTransition && uciMove != null && historyBaseFen != null) {
             observedMoves += uciMove
