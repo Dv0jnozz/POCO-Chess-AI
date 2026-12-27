@@ -43,9 +43,12 @@ class ScreenCaptureService : Service() {
     private var previousBoardFingerprint: IntArray? = null
     private var pendingBoardFingerprint: IntArray? = null
     private var pendingStableFrames = 0
+    private var lastFailedFingerprint: IntArray? = null
+    private var lastRecognitionAttemptAt = 0L
     private val pieceRecognizer by lazy { ChessPieceRecognizer(this) }
     private val gameStateTracker = LiveGameStateTracker()
     private var lastPiecePlacement: String? = null
+    @Volatile private var lastBoardOrientation: Char? = null
     private var stablePlacementFrames = 0
     @Volatile private var lastAnalysisAt = 0L
 
@@ -201,41 +204,66 @@ class ScreenCaptureService : Service() {
                     // then run the expensive neural model once for that stable position.
                     val fingerprint = boardFingerprint(boardBitmap)
                     val previous = previousBoardFingerprint
-                    if (previous != null && fingerprint.contentEquals(previous)) {
+                    val now = SystemClock.elapsedRealtime()
+                    val fingerprintUnchanged = previous != null &&
+                        fingerprintDistance(fingerprint, previous) <= FINGERPRINT_SAME_THRESHOLD
+                    if (fingerprintUnchanged) {
+                        // An unchanged board is not a new position. Re-running the
+                        // neural model on a timer caused needless CPU load and could
+                        // re-infer the wrong side to move from stale highlights.
                         pendingBoardFingerprint = null
                         pendingStableFrames = 0
                     } else {
                         val pending = pendingBoardFingerprint
-                        if (pending != null && fingerprint.contentEquals(pending)) {
+                        if (pending != null && fingerprintDistance(fingerprint, pending) <= FINGERPRINT_SAME_THRESHOLD) {
                             pendingStableFrames++
                         } else {
                             pendingBoardFingerprint = fingerprint
                             pendingStableFrames = 1
                         }
                         if (pendingStableFrames >= 2) {
-                            // A stable board change means the previous suggested move is stale.
-                            if (Settings.canDrawOverlays(this)) {
-                                startService(Intent(this, OverlayService::class.java).apply {
-                                    action = OverlayService.ACTION_CLEAR_ARROW
-                                })
-                            }
-                            previousBoardFingerprint = fingerprint
-                            pendingBoardFingerprint = null
-                            pendingStableFrames = 0
-                            val recognized = pieceRecognizer.recognize(boardBitmap)
-                            if (recognized == null) {
-                                lastPiecePlacement = null
-                                stablePlacementFrames = 0
-                                Log.d(TAG, "Board found, but piece recognition was rejected")
-                                publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Проверяю следующий кадр.")
-                            } else {
-                                lastPiecePlacement = recognized.piecePlacement
+                            val sameFailedFrame = lastFailedFingerprint?.let { fingerprintDistance(it, fingerprint) <= FINGERPRINT_SAME_THRESHOLD } == true
+                            if (!sameFailedFrame || now - lastRecognitionAttemptAt >= RECOGNITION_RETRY_INTERVAL_MS) {
+                                lastRecognitionAttemptAt = now
+                                pendingBoardFingerprint = null
+                                pendingStableFrames = 0
+                                val recognized = pieceRecognizer.recognize(boardBitmap)
+                                if (recognized == null) {
+                                    // Invalid crops are not committed as processed positions.
+                                    // Retry at a bounded rate and reacquire the board geometry.
+                                    lastFailedFingerprint = fingerprint
+                                    cachedBoardBounds = null
+                                    lastPiecePlacement = null
+                                    stablePlacementFrames = 0
+                                    Log.w(TAG, "Recognition rejected; retrying with fresh geometry: ${pieceRecognizer.lastFailureReason}")
+                                    publishOverlayStatus("РАСПОЗНАВАНИЕ ФИГУР", "${pieceRecognizer.lastFailureReason}. Повторяю попытку.")
+                                } else {
+                                    lastPiecePlacement = recognized.piecePlacement;
                                 stablePlacementFrames = 1
                                 Log.i(TAG, "Recognized changed board: confidence=${recognized.confidence}, playerColor=${recognized.playerColor}, placement=${recognized.piecePlacement}")
                                 val selectedColor = getSharedPreferences("poco_chess_settings", MODE_PRIVATE)
                                     .getString("player_color", "w")?.firstOrNull()?.takeIf { it == 'w' || it == 'b' } ?: 'w'
                                 gameStateTracker.setPlayerColor(selectedColor)
-                                val update = gameStateTracker.observe(recognized)
+                                val highlightedSquares = detectYellowHighlightedSquares(boardBitmap)
+                                // Player side and on-screen board orientation are different facts:
+                                // Chess.com may show a white-bottom board even when the player chose Black.
+                                recognized.playerColor?.let { lastBoardOrientation = it }
+                                val boardOrientation = lastBoardOrientation
+                                val update = gameStateTracker.observe(recognized, highlightedSquares, boardOrientation)
+                                Log.i(TAG, "Yellow last-move squares=${highlightedSquares.sorted()}")
+                                if (update.accepted) {
+                                    previousBoardFingerprint = fingerprint
+                                    lastFailedFingerprint = null
+                                    if (Settings.canDrawOverlays(this)) {
+                                        startService(Intent(this, OverlayService::class.java).apply {
+                                            action = OverlayService.ACTION_CLEAR_ARROW
+                                        })
+                                    }
+                                } else {
+                                    lastFailedFingerprint = fingerprint
+                                    lastRecognitionAttemptAt = SystemClock.elapsedRealtime()
+                                    Log.w(TAG, "Position transition rejected; retrying same frame: ${update.message}")
+                                }
                                 Log.i(TAG, update.message)
                                 publishOverlayStatus(
                                     if (update.analysisFen != null) "ПОЗИЦИЯ РАСПОЗНАНА" else "ПОЗИЦИЯ ОТСЛЕЖИВАЕТСЯ",
@@ -246,12 +274,15 @@ class ScreenCaptureService : Service() {
                                     startService(Intent(this, OverlayService::class.java).apply {
                                         action = OverlayService.ACTION_ANALYZE
                                         putExtra(OverlayService.EXTRA_FEN, fen)
+                                        putExtra(OverlayService.EXTRA_POSITION_BASE_FEN, update.positionBaseFen ?: fen)
+                                        putExtra(OverlayService.EXTRA_MOVE_HISTORY, update.moves.joinToString(" "))
                                         putExtra(OverlayService.EXTRA_BOARD_LEFT, (bounds.left.toFloat() * width / analysisBitmap.width).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_TOP, (bounds.top.toFloat() * height / analysisBitmap.height).toInt())
                                         putExtra(OverlayService.EXTRA_BOARD_SIZE, (bounds.squareSize.toFloat() * 8 * width / analysisBitmap.width).toInt())
-                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, (recognized.playerColor ?: selectedColor) == 'b')
+                                        putExtra(OverlayService.EXTRA_BOARD_FLIPPED, boardOrientation == 'b')
                                     })
                                 }
+                            }
                             }
                         }
                     }
@@ -269,20 +300,79 @@ class ScreenCaptureService : Service() {
     }
 
 
+    /**
+     * Chess.com paints the origin and destination squares of the last move
+     * bright yellow. Sample a grid inside each square, away from borders;
+     * require several yellow samples so yellow piece details alone do not
+     * mark a square. Returns screen-order square indices (a8=0 ... h1=63).
+     */
+    private fun detectYellowHighlightedSquares(bitmap: Bitmap): Set<Int> {
+        val result = mutableSetOf<Int>()
+        for (row in 0 until 8) {
+            for (file in 0 until 8) {
+                var yellowSamples = 0
+                var samples = 0
+                for (gy in 0 until 5) {
+                    for (gx in 0 until 5) {
+                        val px = ((file + (gx + 1f) / 6f) * bitmap.width / 8f)
+                            .toInt().coerceIn(0, bitmap.width - 1)
+                        val py = ((row + (gy + 1f) / 6f) * bitmap.height / 8f)
+                            .toInt().coerceIn(0, bitmap.height - 1)
+                        val pixel = bitmap.getPixel(px, py)
+                        val red = pixel ushr 16 and 0xff
+                        val green = pixel ushr 8 and 0xff
+                        val blue = pixel and 0xff
+                        // Broad RGB gate for the lime/yellow last-move tint.
+                        if (red >= 165 && green >= 145 && blue <= 150 &&
+                            red - blue >= 45 && green - blue >= 35
+                        ) yellowSamples++
+                        samples++
+                    }
+                }
+                if (yellowSamples >= 7 && yellowSamples * 100 / samples >= 28) {
+                    result += row * 8 + file
+                }
+            }
+        }
+        return if (result.size == 2) result else emptySet()
+    }
+
+    /**
+     * Sample every square independently. A coarse 24x24 grid can miss a piece
+     * that moves between sample points (especially on animated boards). The
+     * 5x5 interior grid per square gives 1,600 stable samples without running
+     * the neural recognizer on every captured frame.
+     */
     private fun boardFingerprint(bitmap: Bitmap): IntArray {
-        val samples = IntArray(24 * 24)
-        for (y in 0 until 24) {
-            val py = ((y + 0.5f) * bitmap.height / 24f).toInt().coerceIn(0, bitmap.height - 1)
-            for (x in 0 until 24) {
-                val px = ((x + 0.5f) * bitmap.width / 24f).toInt().coerceIn(0, bitmap.width - 1)
+        val samples = IntArray(FINGERPRINT_SIDE * FINGERPRINT_SIDE)
+        for (y in 0 until FINGERPRINT_SIDE) {
+            val squareY = y / SAMPLES_PER_SQUARE
+            val innerY = y % SAMPLES_PER_SQUARE
+            val py = ((squareY + (innerY + 1f) / (SAMPLES_PER_SQUARE + 1f)) * bitmap.height / 8f)
+                .toInt().coerceIn(0, bitmap.height - 1)
+            for (x in 0 until FINGERPRINT_SIDE) {
+                val squareX = x / SAMPLES_PER_SQUARE
+                val innerX = x % SAMPLES_PER_SQUARE
+                val px = ((squareX + (innerX + 1f) / (SAMPLES_PER_SQUARE + 1f)) * bitmap.width / 8f)
+                    .toInt().coerceIn(0, bitmap.width - 1)
                 val pixel = bitmap.getPixel(px, py)
                 val red = pixel ushr 16 and 0xff
                 val green = pixel ushr 8 and 0xff
                 val blue = pixel and 0xff
-                samples[y * 24 + x] = (red * 3 + green * 6 + blue) / 10
+                samples[y * FINGERPRINT_SIDE + x] = (red * 3 + green * 6 + blue) / 10
             }
         }
         return samples
+    }
+
+    /** Number of sample points whose luminance changed beyond capture noise. */
+    private fun fingerprintDistance(first: IntArray, second: IntArray): Int {
+        if (first.size != second.size) return Int.MAX_VALUE
+        var changed = 0
+        for (i in first.indices) {
+            if (kotlin.math.abs(first[i] - second[i]) > FINGERPRINT_PIXEL_DELTA) changed++
+        }
+        return changed
     }
 
     private fun publishOverlayStatus(status: String, detail: String) {
@@ -333,7 +423,12 @@ class ScreenCaptureService : Service() {
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 41
         private const val TAG = "ChessAIVision"
-        private const val ANALYSIS_INTERVAL_MS = 250L
+        private const val ANALYSIS_INTERVAL_MS = 50L
+        private const val RECOGNITION_RETRY_INTERVAL_MS = 200L
+        private const val SAMPLES_PER_SQUARE = 5
+        private const val FINGERPRINT_SIDE = 8 * SAMPLES_PER_SQUARE
+        private const val FINGERPRINT_PIXEL_DELTA = 14
+        private const val FINGERPRINT_SAME_THRESHOLD = 24
         private const val MAX_ANALYSIS_WIDTH = 420
     }
 

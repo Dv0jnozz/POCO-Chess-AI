@@ -2,10 +2,14 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, stability-fixes-final]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ jobs:
           packages: platform-tools
 
       - name: Install Android SDK 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Fetch official Stockfish 19 Android engine
         run: |
@@ -85,7 +89,7 @@ jobs:
           PY
 
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

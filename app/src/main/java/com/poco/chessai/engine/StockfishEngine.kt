@@ -23,9 +23,16 @@ class StockfishEngine(private val binary: File) {
     private var searchActive = false
 
     @Synchronized
-    fun analyze(fen: String, moveTimeMs: Int = 350): EngineResult {
+    fun analyze(
+        fen: String,
+        moveTimeMs: Int = 50,
+        positionBaseFen: String = fen,
+        moves: List<String> = emptyList(),
+    ): EngineResult {
         require(fen.split(" ").size == 6) { "FEN должен содержать 6 полей" }
-        require(moveTimeMs in 100..10000) { "Некорректное время анализа" }
+        require(positionBaseFen.split(" ").size == 6) { "Начальная FEN истории должна содержать 6 полей" }
+        require(moves.all { it.matches(Regex("[a-h][1-8][a-h][1-8][qrbn]?")) }) { "Некорректная история ходов UCI" }
+        require(moveTimeMs in 10..10000) { "Некорректное время анализа" }
         ensureStarted()
         val writer = input ?: error("Stockfish не запущен")
         try {
@@ -33,7 +40,7 @@ class StockfishEngine(private val binary: File) {
             // issuing a new position to the same UCI process.
             if (searchActive) {
                 writer.write("stop"); writer.newLine(); writer.flush()
-                val stopped = drainUntilBestMove(2500L, allowMissing = true)
+                val stopped = drainUntilBestMove(1500L, allowMissing = true)
                 searchActive = false
                 if (!stopped) {
                     // Never send a new position while the previous UCI search may still run.
@@ -42,14 +49,22 @@ class StockfishEngine(private val binary: File) {
                 }
             }
 
-            writer.write("position fen $fen"); writer.newLine()
+            // Supplying the move list is essential: a bare current FEN loses
+            // repetition history, so Stockfish may keep checking with the queen
+            // without realizing that the same position has already repeated.
+            val positionCommand = buildString {
+                append("position fen ")
+                append(positionBaseFen)
+                if (moves.isNotEmpty()) append(" moves ").append(moves.joinToString(" "))
+            }
+            writer.write(positionCommand); writer.newLine()
             writer.write("go movetime $moveTimeMs"); writer.newLine()
             writer.flush()
             searchActive = true
 
             var depth = 0
             var evaluation = "—"
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(moveTimeMs + 5000L)
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(moveTimeMs + 2000L)
             while (System.nanoTime() < deadline) {
                 val line = lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 if (line.startsWith("info ")) {
@@ -61,8 +76,10 @@ class StockfishEngine(private val binary: File) {
                 }
                 if (line.startsWith("bestmove ")) {
                     val move = line.split(" ").getOrNull(1)
-                    if (!move.isNullOrBlank() && move != "(none)") { searchActive = false; return EngineResult(move, evaluation, depth) }
-                    error("Stockfish не нашёл допустимый ход")
+                    searchActive = false
+                    if (!move.isNullOrBlank() && move != "(none)") return EngineResult(move, evaluation, depth)
+                    // A terminal position is not an engine failure.
+                    return EngineResult("0000", evaluation, depth)
                 }
             }
             restart()
@@ -80,7 +97,10 @@ class StockfishEngine(private val binary: File) {
             Thread.currentThread().interrupt()
             throw interrupted
         } catch (failure: Exception) {
-            if (process?.isAlive != true) restart()
+            // A protocol/search failure can leave unread UCI output even while
+            // the native process is alive. Restart to avoid poisoning the next
+            // opening-position analysis with stale lines or search state.
+            restart()
             throw failure
         }
     }
@@ -104,11 +124,12 @@ class StockfishEngine(private val binary: File) {
             } catch (_: Exception) { }
         }, "StockfishOutput").apply { isDaemon = true; start() }
         send("uci")
-        waitForToken("uciok", 10000)
-        send("setoption name Threads value 2")
-        send("setoption name Hash value 32")
+        waitForToken("uciok", 5000)
+        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        send("setoption name Threads value $cpuThreads")
+        send("setoption name Hash value 128")
         send("isready")
-        waitForToken("readyok", 10000)
+        waitForToken("readyok", 5000)
         configured = true
     }
 

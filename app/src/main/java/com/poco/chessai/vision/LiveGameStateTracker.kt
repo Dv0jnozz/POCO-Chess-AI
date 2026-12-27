@@ -9,6 +9,9 @@ class LiveGameStateTracker {
     data class Update(
         val analysisFen: String?,
         val message: String,
+        val accepted: Boolean = true,
+        val positionBaseFen: String? = null,
+        val moves: List<String> = emptyList(),
     )
 
     private var previous: CharArray? = null
@@ -19,6 +22,10 @@ class LiveGameStateTracker {
     private var halfmove = 0
     private var fullmove = 1
     private var lastAnalyzedFen: String? = null
+    private var rejectedPlacement: String? = null
+    private var rejectedPlacementCount = 0
+    private var historyBaseFen: String? = null
+    private val observedMoves = mutableListOf<String>()
 
     @Synchronized
     fun setPlayerColor(color: Char) {
@@ -27,12 +34,45 @@ class LiveGameStateTracker {
     }
 
     @Synchronized
-    fun observe(recognition: ChessPieceRecognizer.Result): Update {
+    fun isWaitingForPlayerMove(): Boolean {
+        val ownColor = playerColor ?: return false
+        val turn = sideToMove ?: return false
+        return ownColor != turn
+    }
+
+    @Synchronized
+    fun observe(
+        recognition: ChessPieceRecognizer.Result,
+        highlightedSquares: Set<Int> = emptySet(),
+        boardOrientation: Char? = recognition.playerColor,
+    ): Update {
         if (playerColor == null && recognition.playerColor != null) playerColor = recognition.playerColor
         val current = parsePlacement(recognition.piecePlacement)
             ?: return Update(null, "Некорректная расстановка фигур")
 
         val old = previous
+        // Chess.com marks the last move with two yellow squares. When exactly
+        // one is now empty and the other contains a piece, the destination
+        // piece identifies the mover and therefore the next side to move.
+        var hintedTurn: Char? = null
+        // Highlight coordinates follow the actual on-screen board orientation,
+        // which is independent of the side selected by the player.
+        val normalizedHighlights = if (boardOrientation == 'b') {
+            highlightedSquares.mapTo(mutableSetOf()) { 63 - it }
+        } else highlightedSquares
+        if (normalizedHighlights.size == 2 && boardOrientation != null) {
+            val empty = normalizedHighlights.filter { current[it] == '.' }
+            val occupied = normalizedHighlights.filter { current[it] != '.' }
+            if (empty.size == 1 && occupied.size == 1) {
+                val destinationPiece = current[occupied.single()]
+                val mover = if (destinationPiece.isUpperCase()) 'w' else 'b'
+                val inferredTurn = if (mover == 'w') 'b' else 'w'
+                hintedTurn = inferredTurn
+            }
+        }
+        if (old == null || old.contentEquals(current)) {
+            if (hintedTurn != null) sideToMove = hintedTurn
+        }
         if (old == null) {
             previous = current
             if (recognition.piecePlacement == START_PLACEMENT) {
@@ -41,8 +81,21 @@ class LiveGameStateTracker {
                 enPassant = "-"
                 halfmove = 0
                 fullmove = 1
+            } else if (hintedTurn != null) {
+                // On the first captured frame there is no previous board to
+                // compare. The two Chess.com highlights still reveal the last
+                // mover, so use them immediately instead of waiting for another
+                // recognition cycle with an unchanged position.
+                sideToMove = hintedTurn
             }
-            return maybeAnalyze(recognition.piecePlacement, "Начальная позиция сохранена")
+            historyBaseFen = if (sideToMove != null) buildFen(recognition.piecePlacement) else null
+            observedMoves.clear()
+            return maybeAnalyze(
+                recognition.piecePlacement,
+                if (hintedTurn != null && recognition.piecePlacement != START_PLACEMENT)
+                    "Очередь определена по жёлтой подсветке Chess.com; очередь $sideToMove"
+                else "Начальная позиция сохранена"
+            )
         }
 
         if (old.contentEquals(current)) {
@@ -53,51 +106,158 @@ class LiveGameStateTracker {
         val emptyingSquares = changed.filter { old[it] != '.' && current[it] == '.' }
         val movingDestinations = changed.filter { current[it] != '.' && current[it] != old[it] }
         val expectedMover = sideToMove
-        val sources = when {
-            expectedMover != null -> emptyingSquares.filter {
-                (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover
-            }
-            else -> {
-                val matching = emptyingSquares.filter { source ->
-                    movingDestinations.any { destination -> current[destination] == old[source] }
-                }
-                if (matching.isNotEmpty()) matching else emptyingSquares
-            }
+        val matchingSources = emptyingSquares.filter { source ->
+            movingDestinations.any { destination -> current[destination] == old[source] }
         }
-        val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
-        val mover = moverColors.singleOrNull()
+        val fallbackSources = if (matchingSources.isNotEmpty()) matchingSources else emptyingSquares
+        val expectedSources = if (expectedMover != null) {
+            fallbackSources.filter { (if (old[it].isUpperCase()) 'w' else 'b') == expectedMover }
+        } else emptyList()
 
-        // One normal move changes at most two source/destination squares;
-        // castling changes four. En-passant also empties the captured pawn's
-        // square, so source selection is constrained by side-to-move or by
-        // matching the moved piece at its destination.
+        // Prefer Chess.com's current last-move marker when it identifies a
+        // source that became empty and a destination that now contains a piece.
+        // This is especially important when the player made an extra move while
+        // the suggested reply was not physically played on the board.
+        val hintedSource = normalizedHighlights.singleOrNull { old[it] != '.' && current[it] == '.' }
+        val hintedDestination = normalizedHighlights.singleOrNull {
+            current[it] != '.' && old[it] != current[it]
+        }
+        val hintIsCurrentTransition = hintedSource != null && hintedDestination != null &&
+            hintedSource in changed && hintedDestination in changed &&
+            hintedTurn != null
+        val sources = if (hintIsCurrentTransition) listOf(hintedSource!!) else
+            if (expectedSources.isNotEmpty()) expectedSources else fallbackSources
+        val effectiveDestinations = if (hintIsCurrentTransition) listOf(hintedDestination!!) else movingDestinations
+        val mover = if (hintIsCurrentTransition) {
+            if (current[hintedDestination!!].isUpperCase()) 'w' else 'b'
+        } else {
+            sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct().singleOrNull()
+        }
+
+        // A single move (including castling/en-passant) is recoverable even
+        // when the expected side was stale. More than four changed squares
+        // means multiple frames/plies may have been skipped; retry once, then
+        // rebase the tracker so it cannot remain stuck on an obsolete board.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
-            previous = current
-            sideToMove = null
-            enPassant = "-"
-            return Update(null, "Изменилось несколько клеток: жду следующего устойчивого хода")
+            if (hintedTurn != null) {
+                previous = current
+                sideToMove = hintedTurn
+                castling = "-"
+                enPassant = "-"
+                halfmove = 0
+                lastAnalyzedFen = null
+                historyBaseFen = buildFen(recognition.piecePlacement)
+                observedMoves.clear()
+                return maybeAnalyze(
+                    recognition.piecePlacement,
+                    "Очередь определена по подсветке последнего хода Chess.com; очередь $sideToMove"
+                )
+            }
+            return rejectOrResync(recognition.piecePlacement, current, "Переход позиции неоднозначен")
         }
 
-        if (sideToMove != null && sideToMove != mover) {
-            // At least one transition was missed. Re-synchronize from the
-            // next observed move instead of passing a possibly wrong FEN.
-            previous = current
-            sideToMove = null
+        // Require the complete transition to match one legal chess move.
+        // This validates captures, castling, en-passant and promotion as well.
+        val validationEnPassant = if (sideToMove != null && sideToMove != mover) "-" else enPassant
+        val validatedUciMove = LegalMoveTransitionValidator.findLegalMove(
+            oldPlacement = placementFromBoard(old),
+            currentPlacement = recognition.piecePlacement,
+            mover = mover,
+            castling = castling,
+            enPassant = validationEnPassant,
+            halfmove = halfmove,
+            fullmove = fullmove,
+            sourceSquares = sources.toSet(),
+            destinationSquares = effectiveDestinations.toSet(),
+        )
+        if (validatedUciMove == null) {
+            if (hintIsCurrentTransition && hintedTurn != null) {
+                // More than one ply may have happened between captured frames.
+                // The current yellow marker identifies the latest move, so
+                // rebase on the fully recognized board instead of inventing
+                // an incomplete UCI history from the changed squares.
+                previous = current
+                sideToMove = hintedTurn
+                castling = "-"
+                enPassant = "-"
+                halfmove = 0
+                lastAnalyzedFen = null
+                historyBaseFen = buildFen(recognition.piecePlacement)
+                observedMoves.clear()
+                return maybeAnalyze(
+                    recognition.piecePlacement,
+                    "Очередь восстановлена по последнему ходу Chess.com; очередь $sideToMove"
+                )
+            }
+            return rejectOrResync(
+                recognition.piecePlacement,
+                current,
+                "Изменение не совпало с легальным шахматным ходом"
+            )
+        }
+        val uciMove = validatedUciMove
+
+        val missedTransition = sideToMove != null && sideToMove != mover
+        if (missedTransition) {
+            // A capture frame was missed. Trust the detected mover and discard
+            // historical rights that can no longer be reconstructed safely.
+            castling = "-"
             enPassant = "-"
-            return Update(null, "Пропущен переход позиции: повторная синхронизация")
+            halfmove = 0
+            if (mover == 'b') fullmove++
+        } else {
+            updateCastlingRights(old, current)
+            enPassant = findEnPassantTarget(old, current, sources)
+            val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
+                emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
+            val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
+            halfmove = if (pawnMove || capture) 0 else halfmove + 1
+            if (mover == 'b') fullmove++
         }
 
-        val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
-            emptyingSquares.any { (if (old[it].isUpperCase()) 'w' else 'b') != mover }
-        val pawnMove = sources.any { old[it] == 'P' || old[it] == 'p' }
-        updateCastlingRights(old, current)
-        enPassant = findEnPassantTarget(old, current, sources)
-        halfmove = if (pawnMove || capture) 0 else halfmove + 1
-        if (mover == 'b') fullmove++
-        sideToMove = if (mover == 'w') 'b' else 'w'
+        sideToMove = if (hintIsCurrentTransition) hintedTurn!! else if (mover == 'w') 'b' else 'w'
         previous = current
+        if (!missedTransition && uciMove != null && historyBaseFen != null) {
+            observedMoves += uciMove
+        } else {
+            // Once one or more plies were skipped, the old UCI history no
+            // longer describes the board. Start a fresh, internally consistent
+            // root at the newly recognized position.
+            historyBaseFen = buildFen(recognition.piecePlacement)
+            observedMoves.clear()
+        }
+        val syncMessage = if (missedTransition) {
+            "Очередь восстановлена после пропущенного кадра; очередь $sideToMove"
+        } else "Ход распознан; очередь $sideToMove"
+        return maybeAnalyze(recognition.piecePlacement, syncMessage)
+    }
 
-        return maybeAnalyze(recognition.piecePlacement, "Ход распознан; очередь $sideToMove")
+    private fun rejectOrResync(placement: String, current: CharArray, reason: String): Update {
+        if (rejectedPlacement == placement) {
+            rejectedPlacementCount++
+        } else {
+            rejectedPlacement = placement
+            rejectedPlacementCount = 1
+        }
+        if (rejectedPlacementCount < 2) {
+            return Update(null, "$reason; повторяю распознавание", accepted = false)
+        }
+
+        // Two identical recognitions confirm that the old baseline is stale.
+        // We can safely rebase the board, but cannot infer whose turn it is
+        // from piece placement alone. Do not invent a turn and send a wrong FEN:
+        // wait for the next observed move or a Chess.com yellow-square hint.
+        previous = current
+        sideToMove = null
+        castling = "-"
+        enPassant = "-"
+        halfmove = 0
+        lastAnalyzedFen = null
+        historyBaseFen = null
+        observedMoves.clear()
+        rejectedPlacement = null
+        rejectedPlacementCount = 0
+        return Update(null, "Позиция синхронизирована; определяю очередь по следующему ходу")
     }
 
     private fun maybeAnalyze(placement: String, message: String): Update {
@@ -106,10 +266,44 @@ class LiveGameStateTracker {
         if (ownColor == null || turn == null || ownColor != turn) {
             return Update(null, "$message; ожидаю ход своей стороны")
         }
-        val fen = "$placement $turn $castling $enPassant $halfmove $fullmove"
+        val fen = buildFen(placement)
         if (fen == lastAnalyzedFen) return Update(null, message)
         lastAnalyzedFen = fen
-        return Update(fen, "$message; передаю позицию Stockfish")
+        return Update(
+            fen,
+            "$message; передаю позицию Stockfish",
+            positionBaseFen = historyBaseFen ?: fen,
+            moves = observedMoves.toList()
+        )
+    }
+
+    private fun buildFen(placement: String): String {
+        val turn = sideToMove ?: 'w'
+        return "$placement $turn $castling $enPassant $halfmove $fullmove"
+    }
+
+    private fun placementFromBoard(board: CharArray): String = buildString {
+        for (rank in 0 until 8) {
+            var empty = 0
+            for (file in 0 until 8) {
+                val piece = board[rank * 8 + file]
+                if (piece == '.') {
+                    empty++
+                } else {
+                    if (empty > 0) append(empty)
+                    empty = 0
+                    append(piece)
+                }
+            }
+            if (empty > 0) append(empty)
+            if (rank != 7) append('/')
+        }
+    }
+
+    private fun squareName(index: Int): String {
+        val file = ('a'.code + index % 8).toChar()
+        val rank = ('8'.code - index / 8).toChar()
+        return "$file$rank"
     }
 
     private fun updateCastlingRights(old: CharArray, current: CharArray) {
