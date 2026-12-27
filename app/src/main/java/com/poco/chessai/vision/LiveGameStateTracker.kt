@@ -92,7 +92,7 @@ class LiveGameStateTracker {
                 // recognition cycle with an unchanged position.
                 sideToMove = hintedTurn
             }
-            historyBaseFen = buildFen(recognition.piecePlacement)
+            historyBaseFen = if (sideToMove != null) buildFen(recognition.piecePlacement) else null
             observedMoves.clear()
             return maybeAnalyze(
                 recognition.piecePlacement,
