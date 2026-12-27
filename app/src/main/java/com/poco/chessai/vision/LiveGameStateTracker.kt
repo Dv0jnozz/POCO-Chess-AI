@@ -81,8 +81,19 @@ class LiveGameStateTracker {
                 enPassant = "-"
                 halfmove = 0
                 fullmove = 1
+            } else if (hintedTurn != null) {
+                // On the first captured frame there is no previous board to
+                // compare. The two Chess.com highlights still reveal the last
+                // mover, so use them immediately instead of waiting for another
+                // recognition cycle with an unchanged position.
+                sideToMove = hintedTurn
             }
-            return maybeAnalyze(recognition.piecePlacement, "Начальная позиция сохранена")
+            return maybeAnalyze(
+                recognition.piecePlacement,
+                if (hintedTurn != null && recognition.piecePlacement != START_PLACEMENT)
+                    "Очередь определена по жёлтой подсветке Chess.com; очередь $sideToMove"
+                else "Начальная позиция сохранена"
+            )
         }
 
         if (old.contentEquals(current)) {
