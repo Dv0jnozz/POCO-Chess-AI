@@ -112,6 +112,18 @@ class LiveGameStateTracker {
         // means multiple frames/plies may have been skipped; retry once, then
         // rebase the tracker so it cannot remain stuck on an obsolete board.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
+            if (hintedTurn != null) {
+                previous = current
+                sideToMove = hintedTurn
+                castling = "-"
+                enPassant = "-"
+                halfmove = 0
+                lastAnalyzedFen = null
+                return maybeAnalyze(
+                    recognition.piecePlacement,
+                    "Очередь определена по подсветке последнего хода Chess.com; очередь $sideToMove"
+                )
+            }
             return rejectOrResync(recognition.piecePlacement, current, "Переход позиции неоднозначен")
         }
 
