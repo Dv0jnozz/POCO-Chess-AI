@@ -27,7 +27,7 @@ class LiveGameStateTrackerTest {
         )
 
         assertNotNull("Tracker should recover Black's turn after the extra White move", afterNf3.analysisFen)
-        assertTrue(afterNf3.message.contains("пропущенного кадра"))
+        assertTrue(afterNf3.message.contains("последнему ходу Chess.com"))
         assertTrue(afterNf3.analysisFen!!.contains(" b "))
         assertTrue(afterNf3.moves.isEmpty())
     }
@@ -38,6 +38,6 @@ class LiveGameStateTrackerTest {
     private companion object {
         const val START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
         const val AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-        const val AFTER_E4_NF3 = "rnbqkbnr/pppppppp/8/8/4P3/5N2/PPPP1PPP/RNBQKB1R"
+        const val AFTER_E4_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R"
     }
 }
