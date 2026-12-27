@@ -167,9 +167,12 @@ class LiveGameStateTracker {
         val uciMove = buildUciMove(old, current, sources, movingDestinations)
         sideToMove = if (mover == 'w') 'b' else 'w'
         previous = current
-        if (uciMove != null && historyBaseFen != null) {
+        if (!missedTransition && uciMove != null && historyBaseFen != null) {
             observedMoves += uciMove
         } else {
+            // Once one or more plies were skipped, the old UCI history no
+            // longer describes the board. Start a fresh, internally consistent
+            // root at the newly recognized position.
             historyBaseFen = buildFen(recognition.piecePlacement)
             observedMoves.clear()
         }
