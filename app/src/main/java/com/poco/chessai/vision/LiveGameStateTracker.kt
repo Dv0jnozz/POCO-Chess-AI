@@ -64,6 +64,9 @@ class LiveGameStateTracker {
                 if (matching.isNotEmpty()) matching else emptyingSquares
             }
         }
+        if (expectedMover != null && sources.isEmpty()) {
+            return Update(null, "Обнаружен ход не той стороны; позицию не передаю движку")
+        }
         val moverColors = sources.map { if (old[it].isUpperCase()) 'w' else 'b' }.distinct()
         val mover = moverColors.singleOrNull()
 
@@ -72,19 +75,13 @@ class LiveGameStateTracker {
         // square, so source selection is constrained by side-to-move or by
         // matching the moved piece at its destination.
         if (changed.size > 4 || sources.isEmpty() || mover == null) {
-            previous = current
-            sideToMove = null
-            enPassant = "-"
-            return Update(null, "Изменилось несколько клеток: жду следующего устойчивого хода")
+            // Keep the last trusted position and side-to-move. Never guess a
+            // new turn from an ambiguous transition.
+            return Update(null, "Переход позиции неоднозначен; ожидаю надёжное распознавание")
         }
 
         if (sideToMove != null && sideToMove != mover) {
-            // At least one transition was missed. Re-synchronize from the
-            // next observed move instead of passing a possibly wrong FEN.
-            previous = current
-            sideToMove = null
-            enPassant = "-"
-            return Update(null, "Пропущен переход позиции: повторная синхронизация")
+            return Update(null, "Обнаружен ход не той стороны; позицию не передаю движку")
         }
 
         val capture = changed.any { old[it] != '.' && current[it] != '.' } ||
