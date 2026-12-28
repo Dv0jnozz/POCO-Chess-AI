@@ -213,7 +213,6 @@ class ScreenCaptureService : Service() {
                             pendingStableFrames = 1
                         }
                         if (pendingStableFrames >= 2) {
-                            // A stable board change means the previous suggested move is stale.
                             if (Settings.canDrawOverlays(this)) {
                                 startService(Intent(this, OverlayService::class.java).apply {
                                     action = OverlayService.ACTION_CLEAR_ARROW
