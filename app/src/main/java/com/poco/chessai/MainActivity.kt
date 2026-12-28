@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -31,11 +32,11 @@ class MainActivity : Activity() {
     private var showOverlayAfterPermission = false
     private var toneGenerator: ToneGenerator? = null
 
-    private val bg = Color.rgb(12, 18, 30)
-    private val card = Color.rgb(24, 34, 51)
-    private val accent = Color.rgb(139, 207, 220)
+    private val bg = Color.rgb(8, 15, 27)
+    private val card = Color.rgb(19, 31, 48)
+    private val accent = Color.rgb(39, 210, 197)
     private val textMain = Color.rgb(239, 244, 250)
-    private val textMuted = Color.rgb(165, 180, 198)
+    private val textMuted = Color.rgb(155, 174, 193)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,16 +58,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(28), dp(28), dp(28), dp(36))
         }
-        val icon = TextView(this).apply {
-            text = "♞"
-            gravity = Gravity.CENTER
-            textSize = 62f
-            setTextColor(Color.rgb(17, 36, 48))
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.chessai_avatar)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(accent)
-                setStroke(dp(2), Color.argb(150, 255, 255, 255))
+                setStroke(dp(3), accent)
             }
+            clipToOutline = true
             elevation = dp(12).toFloat()
         }
         content.addView(icon, LinearLayout.LayoutParams(dp(116), dp(116)).apply { bottomMargin = dp(28) })
@@ -92,6 +92,9 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(126, 145, 164))
         })
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
+        content.alpha = 0f
+        content.translationY = dp(14).toFloat()
+        content.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun showSetup() {
@@ -139,6 +142,9 @@ class MainActivity : Activity() {
             addView(content)
         }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        scroll.alpha = 0f
+        scroll.translationY = dp(14).toFloat()
+        scroll.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
     }
 
     private fun enableOverlay() {
